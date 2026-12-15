@@ -1,0 +1,152 @@
+package com.hsh.inconvenienthome;
+
+import android.app.Activity;
+import android.app.role.RoleManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** 설정 — 글꼴, 홈·전화·문자 기본 앱, 버전, 업데이트. */
+public class SettingsActivity extends BaseActivity {
+
+    private static final int REQ_ROLE = 10;
+
+    private TextView fontRow;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Store.init(this);
+
+        LinearLayout col = Ui.column(this);
+        col.addView(toolbar("뒤로", null, v -> finish(), null));
+        col.addView(Ui.line(this));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Ui.BG);
+        LinearLayout body = Ui.column(this);
+
+        fontRow = menuRow("", v -> {
+            Store.toggleFont(this);
+            updateFontRow();
+            recreate();
+        });
+        body.addView(fontRow);
+        body.addView(Ui.line(this, 0xFF222222));
+
+        body.addView(menuRow("홈 앱으로 지정", v -> requestRole(RoleManager.ROLE_HOME)));
+        body.addView(Ui.line(this, 0xFF222222));
+
+        body.addView(menuRow("홈 위젯", v -> Dlg.message(this, "홈 위젯",
+                "홈 화면 빈 곳을 길게 누르고 [위젯] → [불편한 홈]을 골라 주세요.\n"
+                        + "할 일과 시계가 글자로만 보입니다.")));
+        body.addView(Ui.line(this, 0xFF222222));
+
+        body.addView(menuRow("기본 전화 앱으로 지정", v -> requestRole(RoleManager.ROLE_DIALER)));
+        body.addView(Ui.line(this, 0xFF222222));
+
+        body.addView(menuRow("기본 문자 앱으로 지정", v -> requestRole(RoleManager.ROLE_SMS)));
+        body.addView(Ui.line(this, 0xFF222222));
+
+        body.addView(menuRow("업데이트 확인", v -> checkUpdate()));
+        body.addView(Ui.line(this, 0xFF222222));
+
+        body.addView(menuRow("권한 다시 요청", v -> askPermissions()));
+        body.addView(Ui.line(this, 0xFF222222));
+
+        TextView version = Ui.row(this, "버전   v" + versionName() + "  (" + versionCode() + ")",
+                16, Ui.MID);
+        body.addView(version);
+        body.addView(Ui.line(this, 0xFF222222));
+
+        TextView engine = Ui.row(this, "엔진   " + Core.coreVersion(), 16, Ui.MID);
+        body.addView(engine);
+
+        sv.addView(body);
+        col.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(col);
+        updateFontRow();
+    }
+
+    private void updateFontRow() {
+        boolean serif = Ui.serif(this);
+        fontRow.setText("폰트   " + (serif ? "명조" : "고딕"));
+    }
+
+    private void requestRole(String role) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            RoleManager rm = getSystemService(RoleManager.class);
+            if (rm != null && rm.isRoleAvailable(role)) {
+                if (rm.isRoleHeld(role)) {
+                    Dlg.message(this, "이미 지정됨", "이 앱이 이미 그 역할을 맡고 있습니다.");
+                    return;
+                }
+                startActivityForResult(rm.createRequestRoleIntent(role), REQ_ROLE);
+                return;
+            }
+        }
+        openDefaultApps();
+    }
+
+    private void openDefaultApps() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Throwable t2) {
+                Dlg.message(this, "설정", "시스템 설정을 열지 못했습니다.");
+            }
+        }
+    }
+
+    private void checkUpdate() {
+        Dlg.message(this, "업데이트", "목록을 확인합니다…");
+        Updates.check(versionName(), versionCode(), text -> Dlg.message(this, "업데이트", text));
+    }
+
+    private void askPermissions() {
+        String[] want = {
+                android.Manifest.permission.READ_CALL_LOG,
+                android.Manifest.permission.READ_CONTACTS,
+                android.Manifest.permission.READ_SMS,
+                android.Manifest.permission.SEND_SMS,
+                android.Manifest.permission.RECEIVE_SMS,
+                android.Manifest.permission.CALL_PHONE,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+        };
+        java.util.List<String> need = new java.util.ArrayList<>();
+        for (String p : want) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
+        }
+        if (need.isEmpty()) {
+            Dlg.message(this, "권한", "필요한 권한이 모두 있습니다.");
+            return;
+        }
+        requestPermissions(need.toArray(new String[0]), 11);
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "1.0.0";
+        }
+    }
+
+    private int versionCode() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Throwable t) {
+            return 1;
+        }
+    }
+}

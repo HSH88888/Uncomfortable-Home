@@ -1,0 +1,7 @@
+build/
+dist/
+target/
+rust/target/
+.fonts-tmp/
+*.iml
+.DS_Store
