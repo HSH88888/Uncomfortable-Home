@@ -5,3 +5,5 @@ rust/target/
 .fonts-tmp/
 *.iml
 .DS_Store
+*.jks
+*.keystore
