@@ -179,6 +179,26 @@ public final class TestCore {
         check(Core.call("update.parse\n1.0.0\n1\n{\"apps\":[]}").contains("등록되지 않았습니다"),
                 "업데이트: 목록에 없을 때");
 
+        // update.info — 화면(Java)이 [다운로드] 를 달지 정하는 값들
+        String info = Core.call("update.info\n1.0.1\n2\n" + json);
+        String head = info.split("\n", -1)[0];
+        eq(field(head, 1), "new", "update.info: 새 버전이면 state=new");
+        eq(field(head, 3), "1.0.2", "update.info: 목록 최신 버전");
+        eq(field(head, 5), "", "update.info: 주소가 없으면 빈 글자");
+        check(info.contains("지금 v1.0.1"), "update.info: 문장 — " + info);
+        eq(field(Core.call("update.info\n1.0.2\n3\n" + json).split("\n", -1)[0], 1), "same",
+                "update.info: 같으면 state=same");
+
+        // 화면이 그 답을 나눠 담는 부분 — 새 버전이면 apkUrl 로 [다운로드]
+        String jsonApk = "{\"id\":\"inconvenient-home\",\"latest_version\":\"1.0.2\","
+                + "\"version_code\":3,\"apk_url\":\"https://example.com/ih.apk\"}";
+        Updates.Result r = Updates.Result.parse(Core.call("update.info\n1.0.1\n2\n" + jsonApk));
+        check(r.newer(), "Updates.Result: 새 버전");
+        check(r.hasDownload(), "Updates.Result: 내려받기 주소 있음");
+        eq(r.apkUrl, "https://example.com/ih.apk", "Updates.Result: 주소");
+        check(r.message.startsWith("지금 v1.0.1"), "Updates.Result: 문장 — " + r.message);
+        check(!r.message.contains("example.com"), "Updates.Result: 문장에 주소는 뺀다");
+
         System.out.println();
         System.out.println("JVM 테스트: " + passed + " 통과, " + failed + " 실패");
         if (failed > 0) System.exit(1);

@@ -1,5 +1,44 @@
 # 버전
 
+## v1.0.2 — 2026-12-15 (versionCode 3)
+
+**`업데이트 확인` 크래시 수정 + 새 버전이면 바로 `[다운로드]`.**
+
+| 항목 | 값 |
+| --- | --- |
+| APK | `InconvenientHome-v1.0.2.apk` (1,574,466 B = 1538 KB), SHA-256 `5b583d51f871da5a…2455deb0` |
+| 패키지 | `com.hsh.inconvenienthome` |
+| minSdk / targetSdk | 30 / 34 |
+| 서명 | `app/inconvenienthome.jks`, alias `ihome`, PKCS12, 인증서 SHA-256 `d215ee45…acdeea5e` — v1.0.0·v1.0.1 과 같은 키라 덮어 설치된다 |
+| 서명 방식 | APK Signature Scheme v3 (`apksigner verify` 통과) |
+| Rust 테스트 | 65 통과 (`cargo test --offline -p ih-core`) |
+| JVM 테스트 | 79 통과 (PC JVM 에서 `.so` 를 불러 명령 확인) |
+| 크기 구성 | 글꼴 다섯 벌 1,288KB(압축) · libihcore.so 211KB(압축) · classes.dex 45KB |
+
+### 고친 것
+
+- **크래시** — `SettingsActivity.checkUpdate()` 가 `Updates.check()` 콜백을 받아 백그라운드
+  스레드에서 바로 `Dlg.message()` 를 불렀다. `Can't create handler inside thread` 로 앱이 튕겼고,
+  v1.0.0·v1.0.1 이 같은 코드였다. 이제 콜백은 `runOnUiThread(...)` 로 넘기고,
+  `isFinishing()`·`isDestroyed()` 이면 아무것도 그리지 `return` 한다.
+  "목록을 확인합니다…" 창(`updateWait`)을 답이 오면 닫고, `onDestroy` 에서도 닫는다.
+- **바로 내려받기** — 새 명령 `update.info`: 첫 줄 `state\tnew\tversion\t1.0.2\tapk_url\t…`,
+  그 아래가 사람이 읽을 문장. `json.rs` 에 `State`(new·same·missing·noversion)와
+  `UpdateInfo{state, version, notes, apk_url, message}` 를 두고, `update.parse` 는 그 문장 + 주소로
+  그대로 남겨 두었다(기존 동작 유지). 화면은 `Updates.Result` 로 나눠 담고,
+  `newer() && hasDownload()` 이면 창에 `[닫기] [다운로드]` 두 칸을 붙인다(`Dlg.message` 5인자 판).
+  `[다운로드]` 는 `Intent.ACTION_VIEW` 로 `apk_url` 을 연다. 실패하면 주소를 글자로 보인다.
+- 엔진 `VERSION`·Cargo 패키지 1.0.2, manifest `versionCode 3` / `versionName 1.0.2`.
+
+### 테스트
+
+- Rust: `update.info` 명령과 `State` 판단 6개 추가(주소는 head 에만, 문장에서는 뺀다).
+- JVM: `update.info`·`Updates.Result.parse` 10개 추가 — 실제 JNI 다리를 통해 주소가 버튼까지 도달하는지.
+
+### 남은 것
+
+- 실기기(갤럭시 S25)에서 `설정 → 업데이트 확인` 을 눌러 튕기지 않는지 — 이 환경에는 에뮬레이터가 없다
+
 ## v1.0.1 — 2026-12-15 (versionCode 2)
 
 **백지 자유 배치 + 큰 시계 토글 + 글꼴 다섯 가지.**

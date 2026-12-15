@@ -123,7 +123,13 @@ public final class Dlg {
     }
 
     /** 알림. */
-    public static void message(Activity a, String title, String text) {
+    public static Dialog message(Activity a, String title, String text) {
+        return message(a, title, text, null, null);
+    }
+
+    /** 알림 + 곁들이는 버튼 하나 — [닫기] [다운로드]. */
+    public static Dialog message(Activity a, String title, String text,
+                                 String action, Runnable onAction) {
         LinearLayout col = body(a);
         if (title != null && !title.isEmpty()) col.addView(label(a, title, 13, Ui.DIM));
         TextView body = Ui.tv(a, text, 17, Ui.FG);
@@ -131,8 +137,16 @@ public final class Dlg {
         body.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 10));
         col.addView(body);
         final Dialog d = shell(a, col);
-        col.addView(buttons(a, new String[]{"닫기"}, index -> d.dismiss()));
+        if (action == null || action.isEmpty()) {
+            col.addView(buttons(a, new String[]{"닫기"}, index -> d.dismiss()));
+        } else {
+            col.addView(buttons(a, new String[]{"닫기", action}, index -> {
+                d.dismiss();
+                if (index == 1 && onAction != null) onAction.run();
+            }));
+        }
         d.show();
+        return d;
     }
 
     /** 확인을 받는 창 — "예"를 누르면 true. */

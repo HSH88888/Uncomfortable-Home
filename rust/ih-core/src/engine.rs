@@ -321,6 +321,13 @@ pub fn call(cmd: &str) -> String {
             let code = int_of(arg(1)).unwrap_or(0);
             crate::json::update_message(&tail(2), &version, code)
         }
+        // 첫 줄은 `state\t… \tversion\t… \tapk_url\t…`, 그 아래가 사람이 읽을 문장.
+        "update.info" => {
+            let version = arg(0).trim().to_string();
+            let code = int_of(arg(1)).unwrap_or(0);
+            let info = crate::json::update_info(&tail(2), &version, code);
+            format!("{}\n{}", info.head(), info.message)
+        }
         "version" => format!("rust {}", VERSION),
         _ => err("모르는 명령입니다"),
     }
@@ -489,6 +496,30 @@ mod tests {
         let json = r#"{"id":"inconvenient-home","latest_version":"1.0.2","version_code":3}"#;
         let out = call(&format!("update.parse\n1.0.0\n1\n{}", json));
         assert!(out.contains("새 버전이 있습니다"), "{}", out);
+    }
+
+    #[test]
+    fn update_info_command() {
+        let _g = guard();
+        let json = "{\"apps\":[{\"id\":\"inconvenient-home\",\"latest_version\":\"1.0.2\",\n\
+                    \"version_code\":3,\"apk_url\":\"https://example.com/ih.apk\"}]}";
+        let out = call(&format!("update.info\n1.0.1\n2\n{}", json));
+        let mut lines = out.split('\n');
+        assert_eq!(
+            lines.next(),
+            Some("state\tnew\tversion\t1.0.2\tapk_url\thttps://example.com/ih.apk"),
+            "{}",
+            out
+        );
+        assert!(out.contains("지금 v1.0.1"), "{}", out);
+    }
+
+    #[test]
+    fn update_info_command_when_current() {
+        let _g = guard();
+        let json = r#"{"id":"inconvenient-home","latest_version":"1.0.2","version_code":3}"#;
+        let out = call(&format!("update.info\n1.0.2\n3\n{}", json));
+        assert!(out.starts_with("state\tsame\tversion\t1.0.2\tapk_url\t"), "{}", out);
     }
 
     #[test]

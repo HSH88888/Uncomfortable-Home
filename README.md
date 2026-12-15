@@ -3,11 +3,33 @@
 **일부러 불편한, 그래서 눈이 편한 홈 화면.**
 검은 바탕에 흰 글자와 1dp 선, 그리고 점 아홉 개. 아이콘도 색도 사진도 없다.
 
-- 패키지 `com.hsh.inconvenienthome` · v1.0.1 (versionCode 2) · minSdk 30 / targetSdk 34
+- 패키지 `com.hsh.inconvenienthome` · v1.0.2 (versionCode 3) · minSdk 30 / targetSdk 34
 - APK 약 **1.5MB** (한글 글꼴 다섯 벌 포함, AndroidX·Kotlin·외부 SDK 0개)
 - 두뇌는 **순수 Rust**(`rust/ih-core`, 외부 crate 0개) · 화면은 얇은 Java 껍데기
 
 ![홈 v1.0.1 미리보기](docs/preview-home-v101.png)
+
+## v1.0.2 에서 달라진 것
+
+1. **`업데이트 확인` 크래시 수정** — 목록을 받아 오는 백그라운드 스레드에서 바로 창을 띄우던 탓에
+   `Can't create handler inside thread` 로 앱이 튕겼다. 이제 답을 `runOnUiThread` 로 넘겨
+   UI 스레드에서 그리고, 화면이 이미 닫혔으면(`isFinishing`/`isDestroyed`) 아무것도 하지 않는다.
+   "목록을 확인합니다…" 창은 답이 오면 닫힌다.
+2. **새 버전이면 바로 `[다운로드]`** — Rust 코어가 `versions.json` 을 견주어 state( `new`·`same`·
+   `missing`·`noversion` )·최신 버전·`apk_url`·노트를 함께 내고, 새 버전일 때 창에
+   **`[닫기] [다운로드]`** 두 칸이 붙는다. 누르면 `Intent.ACTION_VIEW` 로 APK 주소가 열린다
+   (주소는 문장에 넣지 않는다 — 버튼이 대신 연다).
+
+```
+$ update.info
+1.0.1
+2
+{…versions.json…}
+state	new	version	1.0.2	apk_url	https://…/InconvenientHome-v1.0.2.apk
+지금 v1.0.1
+목록 최신 v1.0.2
+…
+```
 
 ## v1.0.1 에서 달라진 것
 
@@ -141,7 +163,7 @@ id  kind  x  y  w  h  by  align  size  dim  text  sub
 ## 빌드
 
 ```sh
-sh build.sh              # 전체 → dist/InconvenientHome-v1.0.1.apk
+sh build.sh              # 전체 → dist/InconvenientHome-v1.0.2.apk
 sh build.sh --no-rust    # Rust 는 그대로 두고 앱만
 ```
 
@@ -155,12 +177,12 @@ Gradle 없이 `aapt2 → javac → d8 → zipalign → apksigner` 순서로 만�
 sh tools/jvm-test.sh     # cargo test + PC JVM 에서 JNI 다리까지 실제로 확인
 ```
 
-- Rust 단위 테스트 **59개** — 문서 왕복, 자리 저장·되돌리기, 배치 계산, 초성, 달력 격자,
-  번호 나누기, 목록 정렬, 다이얼 버퍼, updates.json, 글꼴 다섯 순환, 명령 전부
-- JVM 테스트 **69개** — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령 69개를 확인
+- Rust 단위 테스트 **65개** — 문서 왕복, 자리 저장·되돌리기, 배치 계산, 초성, 달력 격자,
+  번호 나누기, 목록 정렬, 다이얼 버퍼, updates.json 판단, 글꼴 다섯 순환, 명령 전부
+- JVM 테스트 **79개** — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령 79개를 확인
 - 미리보기용 배치 덤프: `cargo run -p ih-core --example layout -- 1080 2340 2.75 big`
 
-## 아직 안 하는 것 (v1.0.1)
+## 아직 안 하는 것 (v1.0.2)
 
 - MMS 는 받지 않는다 (기본 문자 앱의 네 요소 중 WAP PUSH 리시버는 자리만 지킨다)
 - 영상 통화·통화 녹음·스팸 차단 없음

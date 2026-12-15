@@ -1,9 +1,11 @@
 package com.hsh.inconvenienthome;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -20,6 +22,8 @@ public class SettingsActivity extends BaseActivity {
     private static final int REQ_ROLE = 10;
 
     private TextView fontRow;
+    /** "목록을 확인합니다…" 창 — 답이 오면 닫는다. */
+    private Dialog updateWait;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -117,9 +121,51 @@ public class SettingsActivity extends BaseActivity {
         }
     }
 
+    /**
+     * 업데이트 확인.
+     *
+     * <p>목록을 받아 오는 일과 견주는 일은 백그라운드 스레드에서 한다. 그 스레드에서
+     * 창을 열면 <i>Can't create handler inside thread</i> 로 앱이 통겨지므로,
+     * 답은 반드시 {@code runOnUiThread} 로 넘겨 UI 스레드에서 그리고,
+     * 화면이 이미 닫혔으면({@code isFinishing}/{@code isDestroyed}) 아무것도 하지 않는다.
+     */
     private void checkUpdate() {
-        Dlg.message(this, "업데이트", "목록을 확인합니다…");
-        Updates.check(versionName(), versionCode(), text -> Dlg.message(this, "업데이트", text));
+        if (updateWait != null && updateWait.isShowing()) return;
+        updateWait = Dlg.message(this, "업데이트", "목록을 확인합니다…");
+        Updates.check(versionName(), versionCode(),
+                result -> runOnUiThread(() -> showUpdate(result)));
+    }
+
+    /** 답을 UI 스레드에서 받아 창으로 보인다 — 새 버전이면 [다운로드] 를 끼워 넣는다. */
+    private void showUpdate(Updates.Result result) {
+        if (isFinishing() || isDestroyed()) return;
+        dismissWait();
+        if (!result.newer() || !result.hasDownload()) {
+            Dlg.message(this, "업데이트", result.message);
+            return;
+        }
+        Dlg.message(this, "업데이트", result.message, "다운로드", () -> openUrl(result.apkUrl));
+    }
+
+    private void dismissWait() {
+        if (updateWait == null) return;
+        if (updateWait.isShowing()) updateWait.dismiss();
+        updateWait = null;
+    }
+
+    @Override
+    protected void onDestroy() {
+        dismissWait();
+        super.onDestroy();
+    }
+
+    /** 내려받기 주소를 브라우저로 넘긴다. */
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Throwable t) {
+            Dlg.message(this, "다운로드", "브라우저를 열지 못했습니다.\n" + url);
+        }
     }
 
     private void askPermissions() {
