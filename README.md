@@ -112,7 +112,7 @@ Gradle 없이 `aapt2 → javac → d8 → zipalign → apksigner` 순서로 만�
 sh tools/jvm-test.sh     # cargo test + PC JVM 에서 JNI 다리까지 실제로 확인
 ```
 
-- Rust 단위 테스트 41개 — 문서 왕복, 초성, 달력 격자, 번호 나누기, 목록 정렬, 다이얼 버퍼, updates.json, 명령 전부
+- Rust 단위 테스트 42개 — 문서 왕복, 초성, 달력 격자, 번호 나누기, 목록 정렬, 다이얼 버퍼, updates.json, 명령 전부
 - JVM 테스트 33개 — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령 33개를 확인
 
 ## 아직 안 하는 것 (v1.0.0)

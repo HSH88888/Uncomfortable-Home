@@ -170,7 +170,8 @@ pub fn format_calls(raw: &str, now_millis: i64, tz_minutes: i32) -> String {
         let number = field(&mut p).trim().to_string();
         let millis: i64 = field(&mut p).trim().parse().unwrap_or(0);
         let label = if name.is_empty() {
-            format_number(&number)
+            let f = format_number(&number);
+            if f.is_empty() { number.clone() } else { f }
         } else {
             name
         };
@@ -262,7 +263,10 @@ pub fn format_threads(raw: &str, now_millis: i64, tz_minutes: i32) -> String {
         }
         rows.push(Row {
             dir: dir_label(kind).to_string(),
-            label: format_number(&address),
+            label: {
+                let f = format_number(&address);
+                if f.is_empty() { address.clone() } else { f }
+            },
             when: time_label(millis, now_millis, tz_minutes),
             millis,
             address: address.clone(),
@@ -443,4 +447,16 @@ mod tests {
         let old = now2026 - 400i64 * 86_400_000;
         assert!(time_label(old, now2026, 540).contains('.'));
     }
+
+    #[test]
+    fn shortcode_and_text_address() {
+        // 문자 발신자가 숫자가 아닌 이름일 수도 있다 (예: 1588-1234, KT).
+        let raw = "1\tKT\t광고\t1766000000000\t1";
+        let out = format_threads(raw, 1766000000000, 540);
+        assert!(out.contains("수신\tKT\t"), "{}", out);
+
+        let calls = "1\t\t1588-1234\t1766000000000";
+        assert!(format_calls(calls, 1766000000000, 540).starts_with("수신\t1588-1234"));
+    }
+
 }
