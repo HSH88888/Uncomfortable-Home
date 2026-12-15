@@ -150,7 +150,7 @@ public class HomeActivity extends Activity implements HomeView.Host {
             }
         } catch (Throwable ignored) {
         }
-        Dlg.prompt(this, "말로 적기 대신", "", text -> {
+        Dlg.prompt(this, "할 일", "", text -> {
             Store.add(this, text);
             if (view != null) view.refresh();
         });
