@@ -201,4 +201,16 @@ public class HomeActivity extends Activity implements HomeView.Host {
     public void onAllApps() {
         startActivity(new Intent(this, AllAppsActivity.class));
     }
+
+    @Override
+    public void onToggleBigClock() {
+        Store.toggleBigClock(this);
+        if (view != null) view.refresh();
+    }
+
+    @Override
+    public void onMove(String id, float x, float y) {
+        Store.move(this, id, x, y);
+        if (view != null) view.refresh();
+    }
 }

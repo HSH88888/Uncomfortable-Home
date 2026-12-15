@@ -64,6 +64,21 @@ public final class Core {
         return lines(call("home.rows"));
     }
 
+    /**
+     * 홈 요소 전부 — 엔진이 자리(정규화 좌표)와 글자를 정해 준다.
+     *
+     * <p>줄 하나는 {@code id \t kind \t x \t y \t w \t h \t by \t align \t size \t dim \t text \t sub}.
+     */
+    public static String[] homeLayout(int w, int h, float density, float spDensity, long millis,
+                                      int tzMinutes) {
+        return lines(call("home.layout\n" + w + "\n" + h + "\n" + f(density) + "\n"
+                + f(spDensity) + "\n" + millis + "\n" + tzMinutes));
+    }
+
+    private static String f(float v) {
+        return String.format(java.util.Locale.US, "%.3f", v);
+    }
+
     public static String[] todoLines() {
         return lines(call("todo.list"));
     }
@@ -132,6 +147,12 @@ public final class Core {
 
     public static String dialRaw() {
         return call("dial.raw");
+    }
+
+    /** 설정에 보이는 지금 글꼴 이름 — 고딕·명조·타자·손글씨·둥근. */
+    public static String fontLabel() {
+        String s = call("settings.fontLabel");
+        return isError(s) ? "" : s;
     }
 
     /// 기기 시간대(분) — 화면이 아니라 값만 넘긴다.

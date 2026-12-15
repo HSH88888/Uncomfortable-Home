@@ -26,7 +26,7 @@ public class CalendarView extends View {
     private String[] data = new String[0];
     private int today;
     private Typeface tf;
-    private boolean serif;
+    private String fontId;
 
     public CalendarView(Context c, OnDay listener) {
         super(c);
@@ -71,9 +71,9 @@ public class CalendarView extends View {
 
     @Override
     protected void onDraw(Canvas cv) {
-        boolean s = Ui.serif(getContext());
-        if (tf == null || s != serif) {
-            serif = s;
+        String s = Ui.fontId(getContext());
+        if (tf == null || !s.equals(fontId)) {
+            fontId = s;
             tf = Ui.tf(getContext());
             tp.setTypeface(tf);
             p.setTypeface(tf);

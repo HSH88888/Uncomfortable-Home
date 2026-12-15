@@ -18,7 +18,7 @@ public final class Ui {
     public static final int DIM = 0xFF666666;
     public static final int MID = 0xFF999999;
 
-    private static Typeface sGothic, sSerif;
+    private static final java.util.HashMap<String, Typeface> sCache = new java.util.HashMap<>();
 
     private Ui() {}
 
@@ -32,18 +32,50 @@ public final class Ui {
                 c.getResources().getDisplayMetrics());
     }
 
+    /** 1dp 가 몇 px 인가 — 엔진에 화면을 알려 줄 때 쓴다. */
+    public static float density(Context c) {
+        return c.getResources().getDisplayMetrics().density;
+    }
+
+    /** 1sp 가 몇 px 인가. */
+    public static float scaledDensity(Context c) {
+        return c.getResources().getDisplayMetrics().scaledDensity;
+    }
+
+    /** 지금 글꼴 id — gothic · serif · mono · pen · round. */
+    public static String fontId(Context c) {
+        return Prefs.font(c);
+    }
+
     public static boolean serif(Context c) {
         return Prefs.FONT_SERIF.equals(Prefs.font(c));
     }
 
-    /** 설정에 따라 고딕(Pretendard) 또는 명조(나눔명조). 없으면 시스템 글꼴. */
+    /** 설정에 따라 다섯 글꼴 중 하나. 없으면 시스템 글꼴. */
     public static Typeface tf(Context c) {
-        if (serif(c)) {
-            if (sSerif == null) sSerif = asset(c, "fonts/NanumMyeongjo.ttf", Typeface.SERIF);
-            return sSerif;
+        String id = Prefs.font(c);
+        Typeface t = sCache.get(id);
+        if (t == null) {
+            t = load(c, id);
+            sCache.put(id, t);
         }
-        if (sGothic == null) sGothic = asset(c, "fonts/Pretendard.otf", Typeface.SANS_SERIF);
-        return sGothic;
+        return t;
+    }
+
+    private static Typeface load(Context c, String id) {
+        if (Prefs.FONT_SERIF.equals(id)) {
+            return asset(c, "fonts/NanumMyeongjo.ttf", Typeface.SERIF);
+        }
+        if (Prefs.FONT_MONO.equals(id)) {
+            return asset(c, "fonts/D2Coding.ttf", Typeface.MONOSPACE);
+        }
+        if (Prefs.FONT_PEN.equals(id)) {
+            return asset(c, "fonts/Gaegu.ttf", Typeface.SANS_SERIF);
+        }
+        if (Prefs.FONT_ROUND.equals(id)) {
+            return asset(c, "fonts/Jua.ttf", Typeface.SANS_SERIF);
+        }
+        return asset(c, "fonts/Pretendard.otf", Typeface.SANS_SERIF);
     }
 
     private static Typeface asset(Context c, String path, Typeface fallback) {

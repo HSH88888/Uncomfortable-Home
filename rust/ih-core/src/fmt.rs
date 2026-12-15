@@ -9,6 +9,17 @@ pub fn clock(weekday: u32, hour: u32, minute: u32) -> String {
     format!("{} {:02}:{:02}", wd, hour.min(23), minute.min(59))
 }
 
+/// 큰 시계 아래 작은 날짜 — "12월 15일 화요일".
+pub fn date_label(millis: i64, tz_minutes: i32) -> String {
+    let l = time::local_now(millis, tz_minutes);
+    format!(
+        "{}월 {}일 {}요일",
+        l.month,
+        l.day,
+        time::WEEKDAY[(l.weekday % 7) as usize]
+    )
+}
+
 /// 통화 시간 "01:23", 한 시간이 넘으면 "1:02:03".
 pub fn duration(seconds: u64) -> String {
     let h = seconds / 3600;
@@ -369,6 +380,14 @@ mod tests {
         assert_eq!(duration(0), "00:00");
         assert_eq!(duration(83), "01:23");
         assert_eq!(duration(3723), "1:02:03");
+    }
+
+    #[test]
+    fn date_label_text() {
+        // 2026-12-15 12:04:45 KST
+        assert_eq!(date_label(1_797_303_885_000, 540), "12월 15일 화요일");
+        // 1970-01-01 09:00 KST
+        assert_eq!(date_label(0, 540), "1월 1일 목요일");
     }
 
     #[test]

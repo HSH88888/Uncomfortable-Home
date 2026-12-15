@@ -3,13 +3,13 @@ package com.hsh.inconvenienthome;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.text.TextPaint;
 import android.text.TextUtils;
-import android.view.GestureDetector;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import java.util.ArrayList;
 
@@ -17,17 +17,22 @@ import java.util.ArrayList;
  * 홈 화면 — 손글씨 메모지 그대로.
  *
  * <pre>
- *   2열 할 일 (상단 2/3)
- *   ─────────────── 1dp
- *   화 12:00
- *   ─────────────── 1dp
- *   달력    마이크    완료
- *   ─────────────── 1dp
- *   전화   문자   카톡   ⋮⋮⋮
+ *   회의        보안          ← 상단 63%: 2열 할 일 (마지막 칸은 "추가")
+ *   온도        현관
+ *   ───────────────────────
+ *           화 16:42
+ *   ───────────────────────
+ *   달력      마이크     완료
+ *   ───────────────────────
+ *   전화     문자    카톡     ⋮⋮⋮
  * </pre>
  *
  * 아이콘도 색도 없다. 흰 글자와 1dp 선, 그리고 점 아홉 개뿐.
- * 무엇을 어느 칸에 적을지는 엔진(rust)이 정하고, 여기서는 그리기만 한다.
+ *
+ * <p>v1.0.1 부터는 칸에 묶이지 않는다 — 화면의 어떤 글자·선·점이든 꾹 눌러 끌면
+ * 손가락을 따라 움직이고, 떼는 순간의 자리(정규화 좌표)가 엔진에 저장된다.
+ * 기본 배치는 엔진(rust/ih-core {@code layout.rs})이 v1.0.0 그대로 계산해 주고,
+ * 여기서는 그 좌표에 그리기만 한다.
  */
 public class HomeView extends View {
 
@@ -51,97 +56,106 @@ public class HomeView extends View {
         void onKakao();
 
         void onAllApps();
+
+        /** 화 16:42 또는 큰 시계를 짧게 눌렀다. */
+        void onToggleBigClock();
+
+        /** 요소를 새 자리(정규화 좌표)로 옮겼다. */
+        void onMove(String id, float x, float y);
+    }
+
+    /** 엔진이 정한 요소 하나 — 자리(정규화)와 글자. */
+    private static final class Elem {
+        String id;
+        String kind;
+        float x, y, w, h, by;
+        boolean center;
+        float size;
+        boolean dim;
+        String text = "";
+        String sub = "";
     }
 
     private final Host host;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final GestureDetector gd;
-    private final ArrayList<RectF> cells = new ArrayList<>();
+    private final ArrayList<Elem> elems = new ArrayList<>();
+    private final float[] box = new float[4];
 
-    private String[] rows = new String[0];
-    private int count;
-    private String clockText = "";
-    private float scroll;
-    private float maxScroll;
     private Typeface tf;
-    private boolean serif;
+    private String fontId;
 
-    private final RectF rCal = new RectF(), rMic = new RectF(), rDone = new RectF();
-    private final RectF rPhone = new RectF(), rSms = new RectF(), rKakao = new RectF(), rApps = new RectF();
+    // ── 끌기 ─────────────────────────────────────────────
+    private Elem hit;
+    private Elem dragElem;
+    private float downX, downY;
+    private float dragDx, dragDy;
+    private float grabDx, grabDy;
+    private long downAt;
+    private boolean dragging;
+    private final int longPressMs;
+    private final float slop;
 
     public HomeView(Context c, Host host) {
         super(c);
         this.host = host;
         setBackgroundColor(Ui.BG);
-        gd = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
-            @Override
-            public boolean onDown(MotionEvent e) {
-                return true;
-            }
-
-            @Override
-            public boolean onSingleTapUp(MotionEvent e) {
-                HomeView.this.tap(e.getX(), e.getY());
-                return true;
-            }
-
-            @Override
-            public void onLongPress(MotionEvent e) {
-                HomeView.this.longPress(e.getX(), e.getY());
-            }
-
-            @Override
-            public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
-                if (maxScroll <= 0) return false;
-                scroll = clamp(scroll + dy, 0, maxScroll);
-                invalidate();
-                return true;
-            }
-
-            @Override
-            public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
-                if (maxScroll <= 0) return false;
-                scroll = clamp(scroll - vy * 0.10f, 0, maxScroll);
-                invalidate();
-                return true;
-            }
-        });
+        longPressMs = ViewConfiguration.getLongPressTimeout();
+        slop = dp(12);
         refresh();
-    }
-
-    private static float clamp(float v, float lo, float hi) {
-        return v < lo ? lo : (v > hi ? hi : v);
     }
 
     private float dp(float v) {
         return Ui.dp(getContext(), v);
     }
 
-    private float spVal(float v) {
-        return Ui.sp(getContext(), v);
-    }
-
-    /** 엔진에서 지금의 할 일·시계를 다시 받아 온다. */
+    /** 엔진에서 지금의 자리·글자를 다시 받아 온다. */
     public void refresh() {
-        rows = Core.homeRows();
-        count = Core.todoLines().length;
-        clockText = Core.clock(System.currentTimeMillis(), Core.tzMinutes());
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        String[] lines = Core.homeLayout(w, h, Ui.density(getContext()),
+                Ui.scaledDensity(getContext()), System.currentTimeMillis(), Core.tzMinutes());
+        elems.clear();
+        for (String line : lines) {
+            if (line.isEmpty()) continue;
+            String[] f = line.split("\t", -1);
+            if (f.length < 12) continue;
+            Elem e = new Elem();
+            e.id = f[0];
+            e.kind = f[1];
+            e.x = num(f[2]);
+            e.y = num(f[3]);
+            e.w = num(f[4]);
+            e.h = num(f[5]);
+            e.by = num(f[6]);
+            e.center = "c".equals(f[7]);
+            e.size = num(f[8]);
+            e.dim = "1".equals(f[9]);
+            e.text = f[10];
+            e.sub = f[11];
+            elems.add(e);
+        }
         invalidate();
     }
 
+    /** 시계를 5초마다 다시 그린다. 끌고 있는 동안에는 손대지 않는다. */
     public void tick() {
-        String now = Core.clock(System.currentTimeMillis(), Core.tzMinutes());
-        if (!now.equals(clockText)) {
-            clockText = now;
-            invalidate();
+        if (!dragging) refresh();
+    }
+
+    private static float num(String s) {
+        try {
+            return Float.parseFloat(s);
+        } catch (Throwable t) {
+            return 0f;
         }
     }
 
     private void syncFont() {
-        boolean s = Ui.serif(getContext());
-        if (tf == null || s != serif) {
-            serif = s;
+        String id = Ui.fontId(getContext());
+        if (tf == null || !id.equals(fontId)) {
+            fontId = id;
             tf = Ui.tf(getContext());
             tp.setTypeface(tf);
             p.setTypeface(tf);
@@ -149,171 +163,258 @@ public class HomeView extends View {
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        refresh();
+    }
+
+    @Override
     protected void onDraw(Canvas cv) {
         syncFont();
         int w = getWidth();
         int h = getHeight();
-        float pad = dp(18);
-        float gap = dp(22);
-        float line = Math.max(1f, dp(1));
-
-        float topH = h * 0.63f;
-        float clockH = dp(76);
-        float barH = dp(64);
-        float y1 = topH;
-        float y2 = y1 + clockH;
-        float y3 = y2 + barH;
-
-        tp.setTypeface(tf);
-        tp.setColor(Ui.FG);
-        tp.setTextAlign(Paint.Align.LEFT);
-
-        // ── 상단 2/3: 2열 할 일 ─────────────────────────
-        cells.clear();
-        float colW = (w - pad * 2 - gap) / 2f;
-        float rowH = dp(46);
-        float contentTop = dp(14);
-        int rowCount = rows.length;
-        int totalCells = rowCount * 2 + 1;
-
-        float need = ((totalCells + 1) / 2) * rowH + dp(10);
-        maxScroll = Math.max(0, need - (topH - contentTop));
-        scroll = clamp(scroll, 0, maxScroll);
-
-        cv.save();
-        cv.clipRect(0, 0, w, topH);
-
-        for (int i = 0; i < totalCells; i++) {
-            int row = i / 2;
-            int col = i % 2;
-            float x = pad + col * (colW + gap);
-            float top = contentTop + row * rowH - scroll;
-            float baseline = top + rowH * 0.66f;
-            RectF r = new RectF(x, top, x + colW, top + rowH);
-            cells.add(r);
-
-            String text;
-            int color;
-            if (i < rowCount * 2) {
-                String[] parts = rows[row].split("\t", -1);
-                text = col == 0 ? parts[0] : (parts.length > 1 ? parts[1] : "");
-                if (text.isEmpty()) {
-                    continue;
-                }
-                color = Ui.FG;
-            } else {
-                text = count == 0 ? "할 일을 적어 두세요" : "추가";
-                color = Ui.DIM;
-            }
-            if (top > topH || top + rowH < 0) continue;
-            tp.setTextSize(spVal(21));
-            tp.setColor(color);
-            CharSequence cut = TextUtils.ellipsize(text, tp, colW - dp(2), TextUtils.TruncateAt.END);
-            cv.drawText(cut, 0, cut.length(), x, baseline, tp);
+        for (Elem e : elems) {
+            if (e == dragElem) continue;
+            drawElem(cv, e, 0f, 0f, w, h);
         }
-        cv.restore();
-
-        // ── 선과 시계 ────────────────────────────────────
-        p.setColor(Ui.FG);
-        p.setStrokeWidth(line);
-        cv.drawLine(pad, y1, w - pad, y1, p);
-
-        tp.setTextSize(spVal(30));
-        tp.setColor(Ui.FG);
-        tp.setTextAlign(Paint.Align.CENTER);
-        cv.drawText(clockText, w / 2f, y1 + clockH * 0.70f, tp);
-        tp.setTextAlign(Paint.Align.LEFT);
-
-        p.setColor(Ui.FG);
-        cv.drawLine(pad, y2, w - pad, y2, p);
-
-        // ── 달력 · 마이크 · 완료 ─────────────────────────
-        float third = w / 3f;
-        tp.setTextSize(spVal(20));
-        tp.setTextAlign(Paint.Align.CENTER);
-        tp.setColor(Ui.FG);
-        float by = y2 + barH * 0.68f;
-        cv.drawText("달력", third * 0.5f, by, tp);
-        cv.drawText("마이크", third * 1.5f, by, tp);
-        cv.drawText("완료", third * 2.5f, by, tp);
-        rCal.set(0, y2, third, y3);
-        rMic.set(third, y2, third * 2, y3);
-        rDone.set(third * 2, y2, w, y3);
-
-        p.setColor(Ui.FG);
-        cv.drawLine(pad, y3, w - pad, y3, p);
-
-        // ── 전화 · 문자 · 카톡 · ⋮⋮⋮ ────────────────────
-        float q = w / 4f;
-        float botY = y3 + (h - y3) * 0.60f;
-        tp.setTextSize(spVal(19));
-        cv.drawText("전화", q * 0.5f, botY, tp);
-        cv.drawText("문자", q * 1.5f, botY, tp);
-        cv.drawText("카톡", q * 2.5f, botY, tp);
-        rPhone.set(0, y3, q, h);
-        rSms.set(q, y3, q * 2, h);
-        rKakao.set(q, y3, q * 3, h);
-        rApps.set(q * 3, y3, w, h);
-
-        p.setColor(Ui.FG);
-        p.setStyle(Paint.Style.FILL);
-        float cx = q * 3.5f;
-        float cy = (y3 + h) / 2f;
-        float pitch = dp(6.2f);
-        float rad = Math.max(1.2f, dp(1.6f));
-        for (int gy = -1; gy <= 1; gy++) {
-            for (int gx = -1; gx <= 1; gx++) {
-                cv.drawCircle(cx + gx * pitch, cy + gy * pitch, rad, p);
-            }
+        if (dragElem != null) {
+            // 끌고 있는 요소는 맨 위에 그린다.
+            drawElem(cv, dragElem, dragDx, dragDy, w, h);
         }
     }
 
+    private void drawElem(Canvas cv, Elem e, float offX, float offY, int w, int h) {
+        float x = e.x * w + offX;
+        float y = e.y * h + offY;
+        float ew = e.w * w;
+        float eh = e.h * h;
+        float by = e.by * h + offY;
+
+        if ("line".equals(e.kind)) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(Ui.FG);
+            p.setStrokeWidth(Math.max(1f, dp(1)));
+            cv.drawLine(x, y, x + ew, y, p);
+            return;
+        }
+
+        if ("dots".equals(e.kind)) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Ui.FG);
+            float cx = x + ew / 2f;
+            float cy = y + eh / 2f;
+            float pitch = dp(6.2f);
+            float rad = Math.max(1.2f, dp(1.6f));
+            for (int gy = -1; gy <= 1; gy++) {
+                for (int gx = -1; gx <= 1; gx++) {
+                    cv.drawCircle(cx + gx * pitch, cy + gy * pitch, rad, p);
+                }
+            }
+            return;
+        }
+
+        if ("bigclock".equals(e.kind)) {
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setColor(Ui.FG);
+            tp.setTextSize(e.size);
+            cv.drawText(e.text, x + ew / 2f, by, tp);
+            if (!e.sub.isEmpty()) {
+                tp.setTextSize(e.size * 0.22f);
+                tp.setColor(Ui.MID);
+                cv.drawText(e.sub, x + ew / 2f, by + e.size * 0.45f, tp);
+            }
+            return;
+        }
+
+        tp.setTextSize(e.size);
+        tp.setColor(e.dim ? Ui.DIM : Ui.FG);
+        tp.setTextAlign(e.center ? Paint.Align.CENTER : Paint.Align.LEFT);
+        float tx = e.center ? x + ew / 2f : x;
+        float room = Math.max(ew - dp(2), dp(24));
+        CharSequence cut = TextUtils.ellipsize(e.text, tp, room, TextUtils.TruncateAt.END);
+        cv.drawText(cut, 0, cut.length(), tx, by, tp);
+    }
+
+    // ── 손가락 ───────────────────────────────────────────
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        gd.onTouchEvent(e);
-        return true;
+        syncFont();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                downX = e.getX();
+                downY = e.getY();
+                downAt = e.getEventTime();
+                hit = elemAt(downX, downY);
+                dragging = false;
+                dragElem = null;
+                dragDx = 0f;
+                dragDy = 0f;
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                float dx = e.getX() - downX;
+                float dy = e.getY() - downY;
+                float dist = (float) Math.hypot(dx, dy);
+                long held = e.getEventTime() - downAt;
+                if (!dragging && hit != null && dragElem == null) {
+                    boolean moved = dist > slop;
+                    // 꾹 눌렀다 끌거나, 잠깐 눌러도 크게 움직이면 끌기로 본다.
+                    if ((moved && held >= 180) || (held >= longPressMs && dist > dp(2))) {
+                        dragging = true;
+                        dragElem = hit;
+                        grabDx = downX - dragElem.x * getWidth();
+                        grabDy = downY - dragElem.y * getHeight();
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    }
+                }
+                if (dragging && dragElem != null) {
+                    dragTo(e.getX() - grabDx, e.getY() - grabDy);
+                    return true;
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP: {
+                float dx = e.getX() - downX;
+                float dy = e.getY() - downY;
+                float dist = (float) Math.hypot(dx, dy);
+                long held = e.getEventTime() - downAt;
+                if (dragging && dragElem != null) {
+                    float nx = (dragElem.x * getWidth() + dragDx) / getWidth();
+                    float ny = (dragElem.y * getHeight() + dragDy) / getHeight();
+                    String id = dragElem.id;
+                    clearDrag();
+                    host.onMove(id, nx, ny);
+                    return true;
+                }
+                Elem tapped = hit;
+                clearDrag();
+                if (dist <= slop) {
+                    if (held >= longPressMs) {
+                        longTap(tapped);
+                    } else {
+                        tap(downX, downY);
+                    }
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                clearDrag();
+                return true;
+            }
+            default:
+                return super.onTouchEvent(e);
+        }
+    }
+
+    private void clearDrag() {
+        dragging = false;
+        dragElem = null;
+        hit = null;
+        dragDx = 0f;
+        dragDy = 0f;
+    }
+
+    /** 끌고 있는 요소를 손가락 자리로 — 절반까지는 화면 밖으로 나가도 된다. */
+    private void dragTo(float nx, float ny) {
+        int w = getWidth();
+        int h = getHeight();
+        float ew = dragElem.w * w;
+        float eh = dragElem.h * h;
+        nx = clamp(nx, -ew / 2f, w - ew / 2f);
+        ny = clamp(ny, -eh / 2f, h - eh / 2f);
+        dragDx = nx - dragElem.x * w;
+        dragDy = ny - dragElem.y * h;
+        invalidate();
+    }
+
+    private static float clamp(float v, float lo, float hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    /** 그 자리에 있는 요소 — 위에 그려진 것부터. */
+    private Elem elemAt(float x, float y) {
+        int w = getWidth();
+        int h = getHeight();
+        for (int i = elems.size() - 1; i >= 0; i--) {
+            Elem e = elems.get(i);
+            if ("line".equals(e.kind)) continue; // 1dp 선은 잡히지 않는다
+            boxOf(e, w, h);
+            if (x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]) return e;
+        }
+        return null;
+    }
+
+    private void boxOf(Elem e, int w, int h) {
+        float l = e.x * w;
+        float t = e.y * h;
+        float r = l + e.w * w;
+        float b = t + e.h * h;
+        if ("clock".equals(e.id) || "bigclock".equals(e.id)) {
+            // 시계는 글자 폭만큼만 잡는다 — 옆 여백을 눌러도 시계가 켜지지 않게.
+            tp.setTypeface(tf);
+            tp.setTextSize(e.size);
+            float tw = tp.measureText(e.text) + dp(24);
+            float c = (l + r) / 2f;
+            l = c - tw / 2f;
+            r = c + tw / 2f;
+        }
+        float minH = dp(36);
+        if (b - t < minH) {
+            float c = (t + b) / 2f;
+            t = c - minH / 2f;
+            b = c + minH / 2f;
+        }
+        box[0] = l;
+        box[1] = t;
+        box[2] = r;
+        box[3] = b;
     }
 
     private void tap(float x, float y) {
-        int w = getWidth();
-        int h = getHeight();
-        float topH = h * 0.63f;
-        float barTop = topH + dp(76);
-        float botTop = barTop + dp(64);
-
-        if (y < topH) {
-            for (int i = 0; i < cells.size(); i++) {
-                if (cells.get(i).contains(x, y)) {
-                    if (i < count) host.onComplete(i);
-                    else if (i == count || i == cells.size() - 1) host.onAdd();
-                    return;
-                }
-            }
+        Elem e = elemAt(x, y);
+        if (e == null) {
+            // 예전처럼 빈 곳을 누르면 할 일을 적는다.
+            if (y < getHeight() * 0.63f) host.onAdd();
+            return;
+        }
+        if ("add".equals(e.id)) {
             host.onAdd();
-            return;
+        } else if ("clock".equals(e.id) || "bigclock".equals(e.id)) {
+            host.onToggleBigClock();
+        } else if ("cal".equals(e.id)) {
+            host.onCalendar();
+        } else if ("mic".equals(e.id)) {
+            host.onMic();
+        } else if ("done".equals(e.id)) {
+            host.onDone();
+        } else if ("phone".equals(e.id)) {
+            host.onDialer();
+        } else if ("sms".equals(e.id)) {
+            host.onSms();
+        } else if ("kakao".equals(e.id)) {
+            host.onKakao();
+        } else if ("apps".equals(e.id)) {
+            host.onAllApps();
+        } else {
+            int i = todoIndex(e.id);
+            if (i >= 0) host.onComplete(i);
         }
-        if (y < barTop) return;
-        if (y < botTop) {
-            float third = w / 3f;
-            if (x < third) host.onCalendar();
-            else if (x < third * 2) host.onMic();
-            else host.onDone();
-            return;
-        }
-        float q = w / 4f;
-        if (x < q) host.onDialer();
-        else if (x < q * 2) host.onSms();
-        else if (x < q * 3) host.onKakao();
-        else host.onAllApps();
     }
 
-    private void longPress(float x, float y) {
-        if (y >= getHeight() * 0.63f) return;
-        for (int i = 0; i < cells.size() && i < count; i++) {
-            if (cells.get(i).contains(x, y)) {
-                host.onEdit(i);
-                return;
-            }
+    /** 제자리에서 꾹 — 할 일이면 고치기·지우기 창. */
+    private void longTap(Elem e) {
+        if (e == null) return;
+        int i = todoIndex(e.id);
+        if (i >= 0) host.onEdit(i);
+    }
+
+    /** "t3" → 3. 할 일 요소가 아니면 -1. */
+    private static int todoIndex(String id) {
+        if (id == null || id.length() < 2 || id.charAt(0) != 't') return -1;
+        try {
+            return Integer.parseInt(id.substring(1));
+        } catch (Throwable t) {
+            return -1;
         }
     }
 }

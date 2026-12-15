@@ -69,6 +69,30 @@ public final class Store {
         save(c);
     }
 
+    // ── 홈 요소의 자리 ───────────────────────────────────
+    /** 홈 요소 하나를 정규화 좌표로 옮겨 기억한다. */
+    public static void move(Context c, String id, float x, float y) {
+        Core.call("home.move\n" + id + "\n" + f(x) + "\n" + f(y));
+        save(c);
+    }
+
+    /** 손으로 옮긴 자리를 모두 지워 처음 배치로 돌린다. */
+    public static void resetLayout(Context c) {
+        Core.call("home.resetLayout");
+        save(c);
+    }
+
+    /** 위쪽 큰 시계를 켜고 끈다. 켜졌으면 true. */
+    public static boolean toggleBigClock(Context c) {
+        String r = Core.call("home.toggleBigClock");
+        save(c);
+        return "1".equals(r);
+    }
+
+    private static String f(float v) {
+        return String.format(java.util.Locale.US, "%.4f", v);
+    }
+
     public static String font(Context c) {
         String f = Core.call("settings.font");
         return Core.isError(f) ? Prefs.FONT_GOTHIC : f;
@@ -80,5 +104,11 @@ public final class Store {
         if (Core.isError(f)) return Prefs.font(c);
         Prefs.setFont(c, f);
         return f;
+    }
+
+    /** 설정 화면에 보이는 지금 글꼴 이름. */
+    public static String fontLabel(Context c) {
+        String s = Core.fontLabel();
+        return s.isEmpty() ? Prefs.font(c) : s;
     }
 }

@@ -9,7 +9,8 @@ use std::sync::Mutex;
 
 use crate::fmt;
 use crate::hangul;
-use crate::store::{Doc, Font};
+use crate::layout;
+use crate::store::Doc;
 use crate::time;
 use crate::VERSION;
 
@@ -51,6 +52,15 @@ fn int_of(s: &str) -> Option<i64> {
 
 fn usize_of(s: &str) -> Option<usize> {
     s.trim().parse::<usize>().ok()
+}
+
+fn float_of(s: &str) -> Option<f32> {
+    let v = s.trim().parse::<f32>().ok()?;
+    if v.is_finite() {
+        Some(v)
+    } else {
+        None
+    }
 }
 
 /// 다이얼 표시 — 번호를 넣었으면 보기 좋게 나눈 모양.
@@ -144,6 +154,47 @@ pub fn call(cmd: &str) -> String {
         "todo.clearDone" => with_state(|st| {
             st.doc.clear_done();
             st.doc.dump()
+        }),
+
+        // ── 홈 화면의 자리 ──────────────────────────────
+        // home.layout\n<w>\n<h>\n<density>\n<sp>\n<millis>\n<tz>
+        "home.layout" => with_state(|st| {
+            let dims = layout::Dims {
+                w: float_of(arg(0)).unwrap_or(1080.0),
+                h: float_of(arg(1)).unwrap_or(2340.0),
+                density: float_of(arg(2)).unwrap_or(2.75),
+                sp: float_of(arg(3)).unwrap_or(2.75),
+            };
+            let millis = int_of(arg(4)).unwrap_or(0);
+            let tz = int_of(arg(5)).unwrap_or(0) as i32;
+            let l = time::local_now(millis, tz);
+            let clock = fmt::clock(l.weekday, l.hour, l.minute);
+            let date = fmt::date_label(millis, tz);
+            layout::home(&st.doc, dims, &clock, &date)
+                .iter()
+                .map(|e| e.line(dims.w, dims.h))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }),
+        // home.move\n<id>\n<x>\n<y> — 정규화 좌표
+        "home.move" => with_state(|st| {
+            let id = arg(0);
+            if id.trim().is_empty() {
+                return err("옮길 요소가 없습니다");
+            }
+            st.doc.place(id, float_of(arg(1)).unwrap_or(0.0), float_of(arg(2)).unwrap_or(0.0));
+            st.doc.dump()
+        }),
+        "home.resetLayout" => with_state(|st| {
+            st.doc.reset_layout();
+            st.doc.dump()
+        }),
+        "home.toggleBigClock" => with_state(|st| {
+            if st.doc.toggle_big_clock() {
+                "1".to_string()
+            } else {
+                "0".to_string()
+            }
         }),
 
         // ── 시계와 달력 ───────────────────────────────────
@@ -256,11 +307,9 @@ pub fn call(cmd: &str) -> String {
 
         // ── 설정 ─────────────────────────────────────────
         "settings.font" => with_state(|st| st.doc.font.name().to_string()),
+        "settings.fontLabel" => with_state(|st| st.doc.font.label().to_string()),
         "settings.toggleFont" => with_state(|st| {
-            st.doc.font = match st.doc.font {
-                Font::Gothic => Font::Serif,
-                Font::Serif => Font::Gothic,
-            };
+            st.doc.font = st.doc.font.next();
             st.doc.font.name().to_string()
         }),
 
@@ -445,6 +494,104 @@ mod tests {
     #[test]
     fn unknown_command() {
         assert!(call("bogus").starts_with("err"));
+    }
+
+    fn elem_line(out: &str, id: &str) -> String {
+        out.split('\n')
+            .find(|l| l.starts_with(&format!("{}\t", id)))
+            .unwrap_or_else(|| panic!("{} 가 없다: {}", id, out))
+            .to_string()
+    }
+
+    fn field(line: &str, i: usize) -> String {
+        line.split('\t').nth(i).unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn home_layout_command() {
+        let _g = guard();
+        reset();
+        call("todo.add\n회의");
+        call("todo.add\n보안");
+        let out = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        assert!(!out.starts_with("err"));
+        // 할 일 2 + 추가 1 + 선 3 + 시계 1 + 달력/마이크/완료 3 + 하단 4
+        assert_eq!(out.split('\n').count(), 14, "{}", out);
+        let clock = elem_line(&out, "clock");
+        assert_eq!(field(&clock, 1), "text");
+        assert_eq!(field(&clock, 7), "c");
+        assert!(field(&clock, 10).starts_with('화'), "{}", clock); // 2026-12-15 화
+        assert!(clock.contains("화 12:04") || clock.contains("화 12:0"), "{}", clock);
+        let t0 = elem_line(&out, "t0");
+        assert_eq!(field(&t0, 10), "회의");
+        assert!((field(&t0, 2).parse::<f32>().unwrap() - 49.5 / 1080.0).abs() < 0.0001);
+        assert!(out.lines().all(|l| l.split('\t').count() == 12));
+        // 큰 시계는 꺼져 있다
+        assert!(!out.contains("bigclock"));
+    }
+
+    #[test]
+    fn home_move_and_reset() {
+        let _g = guard();
+        reset();
+        call("todo.add\n회의");
+        let blob = call("home.move\nclock\n0.1000\n0.2000");
+        assert!(blob.contains("P\tclock\t0.1000\t0.2000"), "{}", blob);
+        let out = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        let clock = elem_line(&out, "clock");
+        assert!((field(&clock, 2).parse::<f32>().unwrap() - 0.1).abs() < 0.001, "{}", clock);
+        assert!((field(&clock, 3).parse::<f32>().unwrap() - 0.2).abs() < 0.001, "{}", clock);
+
+        // 저장했다 다시 읽어도 자리가 남는다
+        let again = call(&format!("load\n{}", call("dump")));
+        assert!(again.contains("P\tclock\t0.1000\t0.2000"));
+
+        let reset_blob = call("home.resetLayout");
+        assert!(!reset_blob.contains("P\t"), "{}", reset_blob);
+        let out2 = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        let clock2 = elem_line(&out2, "clock");
+        assert!((field(&clock2, 3).parse::<f32>().unwrap() - 0.63).abs() < 0.001, "{}", clock2);
+    }
+
+    #[test]
+    fn home_move_rejects_unknown_element() {
+        let _g = guard();
+        reset();
+        assert!(call("home.move\n\n0.1\n0.2").starts_with("err"));
+    }
+
+    #[test]
+    fn home_big_clock_toggle() {
+        let _g = guard();
+        reset();
+        assert_eq!(call("home.toggleBigClock"), "1");
+        let out = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        let big = elem_line(&out, "bigclock");
+        assert_eq!(field(&big, 1), "bigclock");
+        assert_eq!(field(&big, 10), "12:04");
+        assert!(field(&big, 11).contains("12월 15일"), "{}", big);
+        assert_eq!(call("home.toggleBigClock"), "0");
+        let out2 = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        assert!(!out2.contains("bigclock"));
+        // 저장된 것도 다시 읽힌다
+        call("home.toggleBigClock");
+        let blob = call("dump");
+        assert!(blob.contains("S\tbigclock=1"), "{}", blob);
+    }
+
+    #[test]
+    fn fonts_cycle_through_five() {
+        let _g = guard();
+        reset();
+        let mut seen = vec![call("settings.font")];
+        for _ in 0..4 {
+            seen.push(call("settings.toggleFont"));
+        }
+        assert_eq!(seen, vec!["gothic", "serif", "mono", "pen", "round"]);
+        assert_eq!(call("settings.toggleFont"), "gothic", "다시 처음으로");
+        assert_eq!(call("settings.fontLabel"), "고딕");
+        call("settings.toggleFont");
+        assert_eq!(call("settings.fontLabel"), "명조");
     }
 
     #[test]

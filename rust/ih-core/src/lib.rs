@@ -7,10 +7,11 @@ pub mod engine;
 pub mod fmt;
 pub mod hangul;
 pub mod json;
+pub mod layout;
 pub mod store;
 pub mod time;
 
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.0.1";
 
 /// update-list 의 이 앱 id.
 pub const UPDATE_ID: &str = "inconvenient-home";

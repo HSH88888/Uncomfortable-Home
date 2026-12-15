@@ -1,4 +1,4 @@
-//! 할 일·끝난 일·달력 메모·글꼴 설정을 담는 한 장의 문서.
+//! 할 일·끝난 일·달력 메모·글꼴 설정·홈 요소의 자리를 담는 한 장의 문서.
 //!
 //! 저장 문자열 형식(v1):
 //! ```text
@@ -6,8 +6,13 @@
 //! T	회의
 //! D	보안 점검
 //! M	2026-12-15	치과 3시
+//! P	clock	0.5000	0.6900
 //! S	font=gothic
+//! S	bigclock=1
 //! ```
+//!
+//! `P` 는 사용자가 손으로 끌어 옮긴 홈 요소의 자리다 — 화면 크기와 무관한
+//! 정규화 좌표(0~1)로 적어 기기를 바꿔도 같은 비율에 놓인다.
 
 pub const MAX_LEN: usize = 60;
 
@@ -26,21 +31,69 @@ pub struct Memo {
 pub enum Font {
     Gothic,
     Serif,
+    Mono,
+    Pen,
+    Round,
 }
+
+/// 설정에서 도는 차례 — 고딕 → 명조 → 타자 → 손글씨 → 둥근 → 고딕.
+pub const FONTS: [Font; 5] = [Font::Gothic, Font::Serif, Font::Mono, Font::Pen, Font::Round];
 
 impl Font {
     pub fn name(self) -> &'static str {
         match self {
             Font::Gothic => "gothic",
             Font::Serif => "serif",
+            Font::Mono => "mono",
+            Font::Pen => "pen",
+            Font::Round => "round",
+        }
+    }
+
+    /// 설정 화면에 보이는 이름.
+    pub fn label(self) -> &'static str {
+        match self {
+            Font::Gothic => "고딕",
+            Font::Serif => "명조",
+            Font::Mono => "타자",
+            Font::Pen => "손글씨",
+            Font::Round => "둥근",
         }
     }
 
     pub fn parse(s: &str) -> Font {
         match s.trim() {
             "serif" | "명조" => Font::Serif,
+            "mono" | "타자" | "d2coding" => Font::Mono,
+            "pen" | "손글씨" | "gaegu" => Font::Pen,
+            "round" | "둥근" | "jua" => Font::Round,
             _ => Font::Gothic,
         }
+    }
+
+    /// 다음 글꼴로.
+    pub fn next(self) -> Font {
+        match self {
+            Font::Gothic => Font::Serif,
+            Font::Serif => Font::Mono,
+            Font::Mono => Font::Pen,
+            Font::Pen => Font::Round,
+            Font::Round => Font::Gothic,
+        }
+    }
+}
+
+/// 화면 요소 하나를 손으로 옮겨 둔 자리 — 정규화 좌표(0~1).
+#[derive(Clone)]
+pub struct Place {
+    pub id: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+impl std::fmt::Debug for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}@{:.4},{:.4}", self.id, self.x, self.y)
     }
 }
 
@@ -50,6 +103,8 @@ pub struct Doc {
     pub done: Vec<Item>,
     pub memos: Vec<Memo>,
     pub font: Font,
+    pub places: Vec<Place>,
+    pub big_clock: bool,
 }
 
 impl Default for Doc {
@@ -80,6 +135,23 @@ pub fn clean(s: &str) -> String {
     out.trim_end().to_string()
 }
 
+/// 요소 id 는 영문·숫자·'-'·'_' 만 남긴다 (t0, clock, line1, add, bigclock …).
+pub fn clean_id(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(24)
+        .collect()
+}
+
+/// 좌표는 정규화 값이라 넉넉히 잡아도 이 범위를 넘지 않는다.
+fn coord(v: f32) -> f32 {
+    if v.is_finite() {
+        (v * 10_000.0).round() / 10_000.0
+    } else {
+        0.0
+    }
+}
+
 /// 날짜 키는 숫자와 '-' 만 남긴다.
 pub fn clean_key(s: &str) -> String {
     s.chars()
@@ -95,6 +167,8 @@ impl Doc {
             done: Vec::new(),
             memos: Vec::new(),
             font: Font::Gothic,
+            places: Vec::new(),
+            big_clock: false,
         }
     }
 
@@ -114,8 +188,19 @@ impl Doc {
             s.push('\t');
             s.push_str(&m.text);
         }
+        for p in &self.places {
+            s.push_str("\nP\t");
+            s.push_str(&p.id);
+            s.push('\t');
+            s.push_str(&format!("{:.4}", p.x));
+            s.push('\t');
+            s.push_str(&format!("{:.4}", p.y));
+        }
         s.push_str("\nS\tfont=");
         s.push_str(self.font.name());
+        if self.big_clock {
+            s.push_str("\nS\tbigclock=1");
+        }
         s
     }
 
@@ -168,10 +253,20 @@ impl Doc {
                     self.memos.push(Memo { key, text });
                 }
             }
+            Some("P") => {
+                let id = clean_id(parts.next().unwrap_or(""));
+                let x = parts.next().unwrap_or("").trim().parse::<f32>().unwrap_or(0.0);
+                let y = parts.next().unwrap_or("").trim().parse::<f32>().unwrap_or(0.0);
+                if !id.is_empty() && x.is_finite() && y.is_finite() {
+                    self.pushes_place(id, x, y);
+                }
+            }
             Some("S") => {
                 if let Some(kv) = parts.next() {
                     if let Some(v) = kv.strip_prefix("font=") {
                         self.font = Font::parse(v);
+                    } else if let Some(v) = kv.strip_prefix("bigclock=") {
+                        self.big_clock = v.trim() == "1" || v.trim() == "true";
                     }
                 }
             }
@@ -270,6 +365,47 @@ impl Doc {
         out
     }
 
+    // ── 홈 요소의 자리 ───────────────────────────────────
+    fn pushes_place(&mut self, id: String, x: f32, y: f32) {
+        if let Some(p) = self.places.iter_mut().find(|p| p.id == id) {
+            p.x = coord(x);
+            p.y = coord(y);
+        } else {
+            self.places.push(Place {
+                id,
+                x: coord(x),
+                y: coord(y),
+            });
+        }
+    }
+
+    /// 요소 하나를 정규화 좌표로 옮긴다. 화면 밖으로 완전히 나가지는 않게 막는다.
+    pub fn place(&mut self, id: &str, x: f32, y: f32) {
+        let id = clean_id(id);
+        if id.is_empty() {
+            return;
+        }
+        let x = if x.is_finite() { x.clamp(-0.5, 1.5) } else { 0.0 };
+        let y = if y.is_finite() { y.clamp(-0.5, 1.5) } else { 0.0 };
+        self.pushes_place(id, x, y);
+    }
+
+    /// 그 요소를 옮겨 둔 자리(정규화). 없으면 None — 기본 배치를 쓴다.
+    pub fn placed(&self, id: &str) -> Option<(f32, f32)> {
+        self.places.iter().find(|p| p.id == id).map(|p| (p.x, p.y))
+    }
+
+    /// 손으로 옮긴 자리를 모두 지우고 처음 배치로 돌린다.
+    pub fn reset_layout(&mut self) {
+        self.places.clear();
+    }
+
+    /// 위쪽 큰 시계를 켜고 끈다. 켜져 있으면 true.
+    pub fn toggle_big_clock(&mut self) -> bool {
+        self.big_clock = !self.big_clock;
+        self.big_clock
+    }
+
     // ── 달력 메모 ────────────────────────────────────────
     pub fn add_memo(&mut self, key: &str, text: &str) {
         let key = clean_key(key);
@@ -320,5 +456,71 @@ impl Doc {
         out.sort_unstable();
         out.dedup();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn five_fonts_cycle() {
+        let mut names = Vec::new();
+        let mut f = Font::Gothic;
+        for _ in 0..5 {
+            names.push(f.name().to_string());
+            f = f.next();
+        }
+        assert_eq!(names, vec!["gothic", "serif", "mono", "pen", "round"]);
+        assert_eq!(f, Font::Gothic, "다섯을 다 돌면 처음으로 돌아온다");
+        assert_eq!(Font::parse("mono"), Font::Mono);
+        assert_eq!(Font::parse("손글씨"), Font::Pen);
+        assert_eq!(Font::parse("처음보는값"), Font::Gothic);
+        assert_eq!(Font::Mono.label(), "타자");
+        assert_eq!(FONTS.len(), 5);
+    }
+
+    #[test]
+    fn places_roundtrip() {
+        let mut d = Doc::new();
+        d.add_todo("회의");
+        d.place("clock", 0.5, 0.25);
+        d.place("t0", 0.1, 0.4);
+        d.place("clock", 0.6, 0.3);
+        assert_eq!(d.placed("clock"), Some((0.6, 0.3)));
+        assert_eq!(d.places.len(), 2, "같은 id 는 한 번만 남는다");
+        assert!(d.toggle_big_clock());
+        let blob = d.dump();
+        assert!(blob.contains("P\tclock\t0.6000\t0.3000"), "{}", blob);
+        assert!(blob.contains("S\tbigclock=1"));
+        let again = Doc::parse(&blob);
+        assert_eq!(again.dump(), blob);
+        assert_eq!(again.placed("t0"), Some((0.1, 0.4)));
+        assert!(again.big_clock);
+        let mut after = again;
+        after.reset_layout();
+        assert_eq!(after.placed("clock"), None);
+        assert!(after.big_clock, "배치를 되돌려도 큰 시계 설정은 그대로다");
+    }
+
+    #[test]
+    fn place_rejects_junk() {
+        let mut d = Doc::new();
+        d.place("", 0.5, 0.5);
+        assert!(d.places.is_empty());
+        d.place("clock", f32::NAN, f32::INFINITY);
+        assert_eq!(d.placed("clock"), Some((0.0, 0.0)));
+        d.place("clock", 9.0, -9.0);
+        assert_eq!(d.placed("clock"), Some((1.5, -0.5)));
+    }
+
+    #[test]
+    fn old_blob_without_places_still_parses() {
+        let d = Doc::parse("v1\nT\t회의\nS\tfont=serif");
+        assert_eq!(d.todos.len(), 1);
+        assert_eq!(d.font, Font::Serif);
+        assert!(d.places.is_empty());
+        assert!(!d.big_clock);
+        assert_eq!(d.dump(), "v1\nT\t회의\nS\tfont=serif");
     }
 }

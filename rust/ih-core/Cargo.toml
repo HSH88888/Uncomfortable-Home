@@ -1,6 +1,6 @@
 [package]
 name = "ih-core"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "불편한 홈 화면의 두뇌 — 할 일·달력·앱 목록·전화·문자 규칙 (순수 Rust, 외부 crate 0개)"
 license = "MIT"

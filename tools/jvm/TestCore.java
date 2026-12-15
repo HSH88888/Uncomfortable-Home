@@ -30,6 +30,18 @@ public final class TestCore {
         }
     }
 
+    private static String row(String[] lines, String id) {
+        for (String line : lines) {
+            if (line.startsWith(id + "\t")) return line;
+        }
+        return "";
+    }
+
+    private static String field(String line, int i) {
+        String[] f = line.split("\t", -1);
+        return f.length > i ? f[i] : "";
+    }
+
     public static void main(String[] args) {
         check(Core.ok(), "Rust 엔진(libihcore.so)을 읽었다");
         System.out.println("engine = " + Core.coreVersion());
@@ -100,11 +112,61 @@ public final class TestCore {
         eq(String.valueOf(msgRows.length), "2", "문자 두 줄");
         check(msgRows[0].startsWith("수신\t") && msgRows[0].endsWith("\t안녕"), "받은 문자");
 
-        // 글꼴 설정
+        // 글꼴 설정 — 다섯 가지가 차례로 돈다
         String font = Core.call("settings.font");
-        check(font.equals("gothic") || font.equals("serif"), "글꼴 값: " + font);
-        String next = Core.call("settings.toggleFont");
-        check(!next.equals(font), "글꼴 전환");
+        check(font.equals("gothic") || font.equals("serif") || font.equals("mono")
+                || font.equals("pen") || font.equals("round"), "글꼴 값: " + font);
+        Core.call("settings.font");
+        java.util.List<String> cycle = new java.util.ArrayList<>();
+        cycle.add(Core.call("settings.font"));
+        for (int i = 0; i < 4; i++) cycle.add(Core.call("settings.toggleFont"));
+        eq(String.join(",", cycle), "gothic,serif,mono,pen,round", "글꼴 다섯 가지 순환");
+        eq(Core.call("settings.toggleFont"), "gothic", "다섯을 돌면 처음으로");
+        eq(Core.call("settings.fontLabel"), "고딕", "글꼴 이름");
+        Core.call("settings.toggleFont");
+        eq(Core.call("settings.fontLabel"), "명조", "명조 이름");
+        Core.call("load\n" + Core.dump());
+
+        // 홈 배치 — 자리도 엔진이 정한다
+        String[] home = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        eq(String.valueOf(home.length), "15", "홈 요소 15개 (할 일 3+추가 1+선 3+시계+하단 7)");
+        eq(field(row(home, "clock"), 1), "text", "시계는 글자 요소");
+        eq(field(row(home, "clock"), 7), "c", "시계는 가운데 정렬");
+        eq(field(row(home, "clock"), 10), "화 12:04", "2026-12-15 12:04 KST");
+        eq(field(row(home, "t0"), 10), "보안", "첫 할 일 글자");
+        check(Math.abs(Float.parseFloat(field(row(home, "t0"), 2)) - 49.5f / 1080f) < 0.0001f,
+                "첫 할 일 x");
+        for (String line : home) {
+            eq(String.valueOf(line.split("\t", -1).length), "12", "홈 줄은 12칸");
+        }
+        check(!String.join("\n", home).contains("bigclock"), "큰 시계는 처음엔 꺼져 있다");
+
+        // 요소 옮기기 → 저장 → 다시 읽기
+        String moved = Core.call("home.move\nclock\n0.1000\n0.2000");
+        check(moved.contains("P\tclock\t0.1000\t0.2000"), "옮긴 자리가 문서에 남는다");
+        String[] home2 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        check(Math.abs(Float.parseFloat(field(row(home2, "clock"), 2)) - 0.1f) < 0.001f, "시계 x = 0.1");
+        check(Math.abs(Float.parseFloat(field(row(home2, "clock"), 3)) - 0.2f) < 0.001f, "시계 y = 0.2");
+        Core.load(Core.dump());
+        String[] home3 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        check(Math.abs(Float.parseFloat(field(row(home3, "clock"), 3)) - 0.2f) < 0.001f,
+                "저장했다 읽어도 자리 그대로");
+
+        // 큰 시계 토글
+        eq(Core.call("home.toggleBigClock"), "1", "큰 시계 켜기");
+        String[] home4 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        String big = row(home4, "bigclock");
+        eq(field(big, 1), "bigclock", "큰 시계 요소");
+        eq(field(big, 10), "12:04", "큰 시계는 시각만 크게");
+        check(field(big, 11).contains("12월 15일"), "큰 시계 날짜: " + field(big, 11));
+        eq(Core.call("home.toggleBigClock"), "0", "큰 시계 끄기");
+
+        // 기본 배치로 되돌리기
+        Core.call("home.resetLayout");
+        String[] home5 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        check(Math.abs(Float.parseFloat(field(row(home5, "clock"), 3)) - 0.63f) < 0.001f,
+                "되돌리면 시계는 다시 0.63");
+        check(!Core.dump().contains("P\t"), "문서에 옮긴 자리가 없다");
 
 
         // 업데이트 목록 읽기 (Rust 가 판단)

@@ -64,7 +64,7 @@ public class DialerView extends View {
     private float listScroll;
     private float maxScroll;
     private Typeface tf;
-    private boolean serif;
+    private String fontId;
 
     public DialerView(Context c, Host host) {
         super(c);
@@ -205,9 +205,9 @@ public class DialerView extends View {
 
     @Override
     protected void onDraw(Canvas cv) {
-        boolean s = Ui.serif(getContext());
-        if (tf == null || s != serif) {
-            serif = s;
+        String s = Ui.fontId(getContext());
+        if (tf == null || !s.equals(fontId)) {
+            fontId = s;
             tf = Ui.tf(getContext());
             tp.setTypeface(tf);
             p.setTypeface(tf);

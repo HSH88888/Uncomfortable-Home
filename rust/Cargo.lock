@@ -32,11 +32,11 @@ dependencies = [
 
 [[package]]
 name = "ih-core"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "ih-jni"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ih-core",
  "jni",

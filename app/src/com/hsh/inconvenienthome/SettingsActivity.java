@@ -38,11 +38,13 @@ public class SettingsActivity extends BaseActivity {
             Store.toggleFont(this);
             updateFontRow();
             recreate();
-        });
-        body.addView(fontRow);
+        });        body.addView(fontRow);
         body.addView(Ui.line(this, 0xFF222222));
 
         body.addView(menuRow("홈 앱으로 지정", v -> requestRole(RoleManager.ROLE_HOME)));
+        body.addView(Ui.line(this, 0xFF222222));
+
+        body.addView(menuRow("기본 배치로 되돌리기", v -> resetLayout()));
         body.addView(Ui.line(this, 0xFF222222));
 
         body.addView(menuRow("홈 위젯", v -> Dlg.message(this, "홈 위젯",
@@ -77,8 +79,15 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void updateFontRow() {
-        boolean serif = Ui.serif(this);
-        fontRow.setText("폰트   " + (serif ? "명조" : "고딕"));
+        fontRow.setText("폰트   " + Store.fontLabel(this));
+    }
+
+    /** 손으로 옮긴 홈 요소를 모두 처음 자리로 돌린다. */
+    private void resetLayout() {
+        Dlg.confirm(this, "기본 배치", "옮겨 둔 홈 요소를 모두 처음 자리로 돌릴까요?", "되돌리기", () -> {
+            Store.resetLayout(this);
+            Dlg.message(this, "기본 배치", "홈 화면을 처음 배치로 되돌렸습니다.");
+        });
     }
 
     private void requestRole(String role) {
