@@ -1,5 +1,44 @@
 # 버전
 
+## v1.0.3 — 2026-12-16 (versionCode 4)
+
+**1dp 선도 꾹 눌러 끌어 옮길 수 있다 — 선 자유 이동.**
+
+| 항목 | 값 |
+| --- | --- |
+| APK | `InconvenientHome-v1.0.3.apk` (1,574,466 B = 1538 KB), SHA-256 `0a235032a974a794…015a21de` |
+| 패키지 | `com.hsh.inconvenienthome` |
+| minSdk / targetSdk | 30 / 34 |
+| 서명 | `app/inconvenienthome.jks`, alias `ihome`, PKCS12, 인증서 SHA-256 `d215ee45…acdeea5e` — v1.0.0~v1.0.2 와 같은 키라 덮어 설치된다 |
+| 서명 방식 | APK Signature Scheme v3 (`apksigner verify` 통과) |
+| Rust 테스트 | 67 통과 (`cargo test --offline -p ih-core`) |
+| JVM 테스트 | 87 통과 (PC JVM 에서 `.so` 를 불러 명령 확인) |
+| 크기 구성 | 글꼴 다섯 벌 1,288KB(압축) · libihcore.so 211KB(압축) · classes.dex 45KB |
+
+### 고친 것
+
+- **선(line1·line2·line3)이 잡히지 않던 것** — `HomeView.elemAt()` 이 `if ("line".equals(e.kind)) continue;`
+  로 선을 처음부터 건너뛰었다. v1.0.1 의 "어떤 글자·선·점이든 꾹 끌기" 와 어긋나던 부분이다.
+  이제 **두 단계 탐색**이다: ① 뒤에서부터 글자·시계·점 메뉴를 보고 맞으면 즉시 반환,
+  ② 하나도 안 맞았을 때만 뒤에서부터 선을 본다. `boxOf()` 가 높이를 최소 `dp(36)` 으로
+  벌려 주므로 1dp 선도 손가락으로 편하게 잡히고, 시계·달력·할 일 글자의 터치는 선에 뺏기지 않는다
+  (잡는 자리 계산은 `hitBox()` 로 빼 두었다).
+- **선을 짧게 눌러도 빈 곳으로 보지 않는다** — `tap()` 에서 `"line"` 이면 아무 동작 없이 반환한다.
+  예전에는 선 자리가 `null` 로 떨어져 위쪽 63% 에서는 엉뚱하게 `onAdd()`(할 일 적기)가 열렸다.
+- 선을 옮겨 둔 자리는 다른 요소와 같이 정규화 좌표로 저장된다(`home.move` → 문서 `P` 줄).
+  기본 배치의 `line1`·`line2`·`line3` 좌표 덮어쓰기(`layout.rs`)는 그대로 두었다.
+- 엔진 `VERSION`·Cargo 패키지 1.0.3, manifest `versionCode 4` / `versionName 1.0.3`.
+
+### 테스트
+
+- Rust: `line_can_be_moved_and_keeps_its_anchor`(옮긴 선의 x·y·by, 높이 0 유지, 길이 그대로),
+  `lines_sit_where_the_clock_and_bars_are`(기본 배치에서 세 선이 각 띠의 경계) 2개 추가 — 67개.
+- JVM: 선을 `home.move` 로 옮겨 `kind=line`·높이 0·y/by 이동·저장 후 복원·다른 선은 제자리, 8개 추가 — 87개.
+
+### 남은 것
+
+- 실기기(갤럭시 S25)에서 1dp 선을 꾹 눌러 끌어 보는 확인 — 이 환경에는 에뮬레이터가 없다
+
 ## v1.0.2 — 2026-12-15 (versionCode 3)
 
 **`업데이트 확인` 크래시 수정 + 새 버전이면 바로 `[다운로드]`.**

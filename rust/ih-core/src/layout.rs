@@ -396,6 +396,39 @@ mod tests {
     }
 
     #[test]
+    fn line_can_be_moved_and_keeps_its_anchor() {
+        // v1.0.3 — 선(line1~line3)도 다른 요소처럼 꾹 끌어 옮길 수 있어야 한다.
+        // 높이를 0 으로 두어야 Java 쪽 잡는 자리(boxOf)가 36dp 로 벌려 준다.
+        let mut doc = Doc::new();
+        doc.place("line2", 0.25, 0.55);
+        let els = home(&doc, dims(), "", "");
+        let l2 = find(&els, "line2");
+        assert_eq!(l2.kind, Kind::Line);
+        assert_eq!(l2.h, 0.0);
+        assert!((l2.x - 0.25 * 1080.0).abs() < 0.01, "x: {}", l2.x);
+        assert!((l2.y - 0.55 * 2340.0).abs() < 0.01, "y: {}", l2.y);
+        // 선은 y 하나로 그리므로 바닥선도 같이 내려간다.
+        assert!((l2.by - l2.y).abs() < 0.01, "by: {}", l2.by);
+        // 옆으로 옮겨도 길이는 그대로 — 여백만큼의 화면 폭.
+        assert!((l2.w - (1080.0 - 18.0 * 2.75 * 2.0)).abs() < 0.01, "w: {}", l2.w);
+        // 다른 선은 제자리.
+        assert!((find(&els, "line1").y - 2340.0 * 0.63).abs() < 0.01);
+    }
+
+    #[test]
+    fn lines_sit_where_the_clock_and_bars_are() {
+        // 기본 배치에서 선1·선2·선3 이 각 띠의 경계에 있다 — 선을 옮겼다 되돌릴 때의 기준.
+        let els = home(&two_todos(), dims(), "화 12:00", "");
+        let l1 = find(&els, "line1");
+        let l2 = find(&els, "line2");
+        let l3 = find(&els, "line3");
+        assert!(l1.y < l2.y && l2.y < l3.y);
+        assert!((l1.y - 2340.0 * 0.63).abs() < 0.01);
+        assert!((l2.y - (l1.y + find(&els, "clock").h)).abs() < 0.01);
+        assert!((l3.y - (l2.y + find(&els, "cal").h)).abs() < 0.01);
+    }
+
+    #[test]
     fn big_clock_appears_only_when_on() {
         let mut doc = two_todos();
         assert!(home(&doc, dims(), "화 16:42", "").iter().all(|e| e.id != "bigclock"));

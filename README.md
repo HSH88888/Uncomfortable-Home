@@ -3,11 +3,20 @@
 **일부러 불편한, 그래서 눈이 편한 홈 화면.**
 검은 바탕에 흰 글자와 1dp 선, 그리고 점 아홉 개. 아이콘도 색도 사진도 없다.
 
-- 패키지 `com.hsh.inconvenienthome` · v1.0.2 (versionCode 3) · minSdk 30 / targetSdk 34
+- 패키지 `com.hsh.inconvenienthome` · v1.0.3 (versionCode 4) · minSdk 30 / targetSdk 34
 - APK 약 **1.5MB** (한글 글꼴 다섯 벌 포함, AndroidX·Kotlin·외부 SDK 0개)
 - 두뇌는 **순수 Rust**(`rust/ih-core`, 외부 crate 0개) · 화면은 얇은 Java 껍데기
 
 ![홈 v1.0.1 미리보기](docs/preview-home-v101.png)
+
+## v1.0.3 에서 달라진 것
+
+1. **1dp 선도 꾹 눌러 끌 수 있다** — `elemAt()` 이 두 단계로 찾는다. 먼저 글자·시계·점 메뉴를
+   뒤에서부터 보고, 하나도 안 맞았을 때만 `line1`·`line2`·`line3` 을 뒤에서부터 본다.
+   잡는 높이는 그대로 **최소 36dp** 라 1dp 선도 손가락으로 편하게 잡히고, 선을 옮겨 둔 자리는
+   다른 요소처럼 정규화 좌표로 저장된다. 글자·시계 터치는 선에 뺏기지 않는다.
+2. **선을 짧게 눌러도 빈 곳으로 보지 않는다** — 탭이 선에 떨어지면 아무 일도 하지 않는다.
+   예전에는 선 자리가 "빈 곳"이라 위쪽 63% 에서는 엉뚱하게 할 일 적기 창이 열렸다.
 
 ## v1.0.2 에서 달라진 것
 
@@ -163,7 +172,7 @@ id  kind  x  y  w  h  by  align  size  dim  text  sub
 ## 빌드
 
 ```sh
-sh build.sh              # 전체 → dist/InconvenientHome-v1.0.2.apk
+sh build.sh              # 전체 → dist/InconvenientHome-v1.0.3.apk
 sh build.sh --no-rust    # Rust 는 그대로 두고 앱만
 ```
 
@@ -177,12 +186,12 @@ Gradle 없이 `aapt2 → javac → d8 → zipalign → apksigner` 순서로 만�
 sh tools/jvm-test.sh     # cargo test + PC JVM 에서 JNI 다리까지 실제로 확인
 ```
 
-- Rust 단위 테스트 **65개** — 문서 왕복, 자리 저장·되돌리기, 배치 계산, 초성, 달력 격자,
+- Rust 단위 테스트 **67개** — 문서 왕복, 자리 저장·되돌리기, 배치 계산, 초성, 달력 격자,
   번호 나누기, 목록 정렬, 다이얼 버퍼, updates.json 판단, 글꼴 다섯 순환, 명령 전부
 - JVM 테스트 **79개** — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령 79개를 확인
 - 미리보기용 배치 덤프: `cargo run -p ih-core --example layout -- 1080 2340 2.75 big`
 
-## 아직 안 하는 것 (v1.0.2)
+## 아직 안 하는 것 (v1.0.3)
 
 - MMS 는 받지 않는다 (기본 문자 앱의 네 요소 중 WAP PUSH 리시버는 자리만 지킨다)
 - 영상 통화·통화 녹음·스팸 차단 없음

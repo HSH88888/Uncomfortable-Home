@@ -152,6 +152,26 @@ public final class TestCore {
         check(Math.abs(Float.parseFloat(field(row(home3, "clock"), 3)) - 0.2f) < 0.001f,
                 "저장했다 읽어도 자리 그대로");
 
+        // 선도 꾹 눌러 옮길 수 있다 (v1.0.3) — 높이 0 이라 화면에는 1dp,
+        // Java 의 boxOf 가 잡는 자리를 36dp 로 벌려 준다.
+        String lineMoved = Core.call("home.move\nline2\n0.2500\n0.5500");
+        check(lineMoved.contains("P\tline2\t0.2500\t0.5500"), "선을 옮긴 자리도 남는다");
+        String[] homeL = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        String l2 = row(homeL, "line2");
+        eq(field(l2, 1), "line", "선 요소 kind=line");
+        eq(field(l2, 5), "0.00000", "선 높이는 0 (그리는 건 1dp, 잡는 자리는 36dp)");
+        check(Math.abs(Float.parseFloat(field(l2, 3)) - 0.55f) < 0.001f, "선 y = 0.55");
+        check(Math.abs(Float.parseFloat(field(l2, 6)) - 0.55f) < 0.001f, "선 by 도 같이 내려간다");
+        check(Math.abs(Float.parseFloat(field(l2, 2)) - 0.25f) < 0.001f, "선 x = 0.25");
+        Core.load(Core.dump());
+        String[] homeL2 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        check(Math.abs(Float.parseFloat(field(row(homeL2, "line2"), 3)) - 0.55f) < 0.001f,
+                "저장했다 읽어도 선 자리 그대로");
+        String[] homeL3 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        check(Math.abs(Float.parseFloat(field(row(homeL3, "line1"), 3)) - 0.63f) < 0.001f,
+                "다른 선은 제자리");
+        Core.call("home.resetLayout");
+
         // 큰 시계 토글
         eq(Core.call("home.toggleBigClock"), "1", "큰 시계 켜기");
         String[] home4 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);

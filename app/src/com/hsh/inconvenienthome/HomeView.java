@@ -331,17 +331,33 @@ public class HomeView extends View {
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
-    /** 그 자리에 있는 요소 — 위에 그려진 것부터. */
+    /**
+     * 그 자리에 있는 요소 — 위에 그려진 것부터.
+     *
+     * <p>두 단계로 찾는다. 먼저 글자·시계·점 메뉴 같은 것을 뒤에서부터 보고, 하나도
+     * 맞지 않았을 때만 선을 뒤에서부터 본다. 선은 1dp 지만 {@link #boxOf} 가 최소
+     * 36dp 높이로 잡아 주므로 꾹 누르기 쉽고, 시계·달력 같은 글자의 터치는 뺏기지 않는다.
+     */
     private Elem elemAt(float x, float y) {
         int w = getWidth();
         int h = getHeight();
         for (int i = elems.size() - 1; i >= 0; i--) {
             Elem e = elems.get(i);
-            if ("line".equals(e.kind)) continue; // 1dp 선은 잡히지 않는다
-            boxOf(e, w, h);
-            if (x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]) return e;
+            if ("line".equals(e.kind)) continue; // 선은 2단계에서
+            if (hitBox(e, w, h, x, y)) return e;
+        }
+        for (int i = elems.size() - 1; i >= 0; i--) {
+            Elem e = elems.get(i);
+            if (!"line".equals(e.kind)) continue;
+            if (hitBox(e, w, h, x, y)) return e;
         }
         return null;
+    }
+
+    /** 손가락 (x, y) 가 이 요소의 잡는 자리 안에 있는가. */
+    private boolean hitBox(Elem e, int w, int h, float x, float y) {
+        boxOf(e, w, h);
+        return x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
     }
 
     private void boxOf(Elem e, int w, int h) {
@@ -375,6 +391,10 @@ public class HomeView extends View {
         if (e == null) {
             // 예전처럼 빈 곳을 누르면 할 일을 적는다.
             if (y < getHeight() * 0.63f) host.onAdd();
+            return;
+        }
+        if ("line".equals(e.kind)) {
+            // 선은 꾹 끌어서 옮길 뿐, 짧게 눌러도 하는 일이 없다(빈 곳으로도 보지 않는다).
             return;
         }
         if ("add".equals(e.id)) {
