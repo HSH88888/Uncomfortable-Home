@@ -3,11 +3,29 @@
 **일부러 불편한, 그래서 눈이 편한 홈 화면.**
 검은 바탕에 흰 글자와 1dp 선, 그리고 점 아홉 개. 아이콘도 색도 사진도 없다.
 
-- 패키지 `com.hsh.inconvenienthome` · v1.0.7 (versionCode 8) · minSdk 30 / targetSdk 34
+- 패키지 `com.hsh.inconvenienthome` · v1.0.8 (versionCode 9) · minSdk 30 / targetSdk 34
 - APK 약 **1.5MB** (한글 글꼴 다섯 벌 포함, AndroidX·Kotlin·외부 SDK 0개)
 - 두뇌는 **순수 Rust**(`rust/ih-core`, 외부 crate 0개) · 화면은 얇은 Java 껍데기
 
 ![홈 v1.0.1 미리보기](docs/preview-home-v101.png)
+
+## v1.0.8 에서 달라진 것
+
+1. **모든 앱 문단의 초성이 앱 이름과 같은 줄에 온다** — v1.0.7 까지는 초성(`ㄱ`, `ㄴ`, `ㄷ`)이
+   앱 목록 윗줄에 따로 떴다. 이제 초성 뒤에 빈칸 두 칸을 두고 줄바꿈 없이 이어 붙인다.
+
+   ```
+   ㄱ  갤러리 · 계산기 · 고음질 녹음
+   ㄴ  뉴스
+   ㄷ  드라이브
+   ```
+
+   한 줄을 넘기는 긴 묶음은 저절로 다음 줄로 접히고, 묶음 사이 줄바꿈은 그대로다.
+   초성의 회색은 초성 글자에만 입히고, 앱 이름의 짧게 누르기(열기)·꾹 누르기(`[열기 · 앱 정보 · 제거]`)는
+   그대로다.
+2. **글자 배치를 `AllAppsText` 로 분리** — 엔진의 `H\t`·`I\t` 줄을 한 문단으로 잇는 순수 Java.
+   초성과 앱 이름마다 링크가 걸릴 자리를 정하고, `AllAppsActivity` 는 그 자리에 색과 링크만 입힌다.
+   PC JVM 테스트 `TestAllApps` 74개가 이 배치를 값으로 확인한다.
 
 ## v1.0.7 에서 달라진 것
 
@@ -160,7 +178,7 @@ state	new	version	1.0.2	apk_url	https://…/InconvenientHome-v1.0.2.apk
 
 ### 2. 모든 앱 (`AllAppsActivity`)
 
-아이콘 없이 책 한 페이지 같은 문단. 초성 머리글(`ㄱ ㄴ ㄷ`)로 묶고 `·` 로 잇는다.
+아이콘 없이 책 한 페이지 같은 문단. 초성 머리글(`ㄱ ㄴ ㄷ`)로 묶어 같은 줄에 잇고(`ㄱ  갤러리 · 계산기`), `·` 로 앱 이름을 잇는다(v1.0.8).
 각 이름을 누르면 그 앱이 열리고, 위 검색창은 초성으로도 찾는다(`ㅋㅋㅇㅌ` → 카카오톡).
 이름을 **꾹 누르면** `[열기 · 앱 정보 · 제거]` 창이 뜬다 — v1.0.4.
 
@@ -260,7 +278,7 @@ id  kind  x  y  w  h  by  align  size  dim  text  sub
 ## 빌드
 
 ```sh
-sh build.sh              # 전체 → dist/InconvenientHome-v1.0.7.apk
+sh build.sh              # 전체 → dist/InconvenientHome-v1.0.8.apk
 sh build.sh --no-rust    # Rust 는 그대로 두고 앱만
 ```
 
@@ -282,9 +300,11 @@ sh tools/jvm-test.sh     # cargo test + PC JVM 에서 JNI 다리와 진짜 HomeV
   **진짜 `HomeView`** 를 돌려 그린 글자색과 손가락 사건을 값으로 확인한다:
   회색 ↔ 터치 차단 1:1, 제자리 꾹 누르기(12dp 슬롭), 할 일 드래그의 휴지통과 삭제,
   시간 글자는 켜기만·시계는 짧게 눌러도 무반응·시계를 휴지통에 버려 끄기(v1.0.7)
+- 모든 앱 문단 테스트 **74개** — `AllAppsText` 로 엔진의 앱 목록을 이어, 초성이 앱 이름과 같은
+  줄에 오고(`ㄱ  갤러리 · 계산기`) 앱 이름마다 링크 자리가 겹치지 않는지 확인한다(v1.0.8)
 - 미리보기용 배치 덤프: `cargo run -p ih-core --example layout -- 1080 2340 2.75 big`
 
-## 아직 안 하는 것 (v1.0.7)
+## 아직 안 하는 것 (v1.0.8)
 
 - MMS 는 받지 않는다 (기본 문자 앱의 네 요소 중 WAP PUSH 리시버는 자리만 지킨다)
 - 영상 통화·통화 녹음·스팸 차단 없음

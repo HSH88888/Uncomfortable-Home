@@ -1,5 +1,67 @@
 # 버전
 
+## v1.0.8 — 2026-12-16 (versionCode 9)
+
+**모든 앱 문단 — 초성을 앱 목록과 같은 줄에 이어 붙인다 (`ㄱ  갤러리 · 계산기 · 고음질 녹음`).**
+
+| 항목 | 값 |
+| --- | --- |
+| APK | `InconvenientHome-v1.0.8.apk` (1,582,658 B = 1545.6 KB), SHA-256 `1fcbfbdf84091180a709da06fda53677a52dc246841ad24a408fab372ef04644` |
+| 패키지 | `com.hsh.inconvenienthome` |
+| minSdk / targetSdk | 30 / 34 |
+| 새 권한 | 없음 |
+| 서명 | `app/inconvenienthome.jks`, alias `ihome`, PKCS12, 인증서 SHA-256 `d215ee45…acdeea5e` — v1.0.0~v1.0.7 과 같은 키라 덮어 설치된다 |
+| 서명 방식 | APK Signature Scheme v3 (`apksigner verify` 통과) |
+| Rust 테스트 | 72 통과 (`cargo test --offline -p ih-core`) |
+| JVM 테스트 | 126 통과 (PC JVM 에서 `.so` 를 불러 명령 확인, `Cover` 20개 포함) |
+| 화면 테스트 | 72 통과 (기기 없이 PC JVM + 얇은 안드로이드 스텁으로 **진짜 `HomeView`** 를 돌림) |
+| 문단 테스트 | 74 통과 (**새로 더함** — `TestAllApps`, 진짜 `Core.apps` 결과를 `AllAppsText` 로 이어 확인) |
+| 크기 구성 | 글꼴 다섯 벌 1,269KB(압축) · libihcore.so 207KB(압축) · classes.dex 51KB |
+
+### 1. 초성(`ㄱ`, `ㄴ`, `ㄷ`)이 앱 이름과 **같은 줄**에 온다 (`AllAppsText.layout` ← `AllAppsActivity.render`)
+
+- v1.0.7 까지는 엔진이 준 머리글 줄(`H\t초성`)을 `sb.append(head).append('\n')` 로 이어, 초성이
+  앱 목록 **윗줄에 따로** 떴다.
+  ```
+  ㄱ
+  갤러리 · 계산기 · 고음질 녹음
+  ㄴ
+  뉴스
+  ```
+- v1.0.8 부터는 초성 뒤에 **빈칸 두 칸**을 두고 줄바꿈 없이 이어 붙인다 — `sb.append(head).append("  ")`.
+  ```
+  ㄱ  갤러리 · 계산기 · 고음질 녹음
+  ㄴ  뉴스
+  ㄷ  드라이브
+  ```
+  한 줄을 넘기는 긴 묶음은 화면(`TextView`)이 저절로 다음 줄로 접는다. 묶음 사이 줄바꿈
+  (`if (sb.length() > 0) sb.append('\n')`)은 그대로다.
+- 초성의 회색은 **초성 글자에만** 입힌다(`[headStart, headEnd)`). 뒤의 빈칸 두 칸은 초성 색에 묶지 않는다.
+- 글자 배치를 순수 Java `AllAppsText` 로 뺐다. 엔진의 `H\t`·`I\t` 줄을 받아 잇는 글자와,
+  초성의 자리 · 앱 이름마다 링크가 걸릴 자리 `[start, end)` 를 정한다. `AllAppsActivity.render` 는
+  그 자리에 `ForegroundColorSpan` 과 `AppLink` 만 입힌다 — 화면 안에 있던 문자열 잇기 규칙이
+  기기 없이 PC JVM 에서 돌아가는 자리로 옮겨졌다.
+- 앱 이름마다 붙는 `AppLink` 는 그대로 같은 이름으로 만들어져, **짧게 누르면 열기**(`launch`)·
+  **꾹 누르면 `[열기 · 앱 정보 · 제거]`**(`onLongPress`)가 예전과 같이 동작한다. 링크 자리가
+  겹치지 않고(`이전 end < 다음 start`) 이름 글자와 정확히 같은 자리임을 테스트가 확인한다.
+- 빈 결과 문구(`앱이 없습니다` / `찾은 앱이 없습니다`)는 그대로다.
+
+### 2. 확인한 것 — 모든 앱 문단 테스트 74개를 더했다 (`tools/jvm/TestAllApps.java`)
+
+- 초성과 앱 이름이 한 줄이다 — `ㄱ  갤러리 · 계산기 · 고음질 녹음\nㄴ  뉴스\nㄷ  드라이브`.
+- 초성 바로 뒤에 줄바꿈이 없고, 묶음마다 한 줄이며 묶음 사이 줄바꿈은 남아 있다.
+- 초성 자리(`headStart`·`headEnd`)와 초성-첫 앱 사이 빈칸 두 칸, 앱 사이 `" · "` 구분자,
+  앱 이름마다 `[start, end)` 가 그 이름 글자와 같고 링크 자리가 서로 겹치지 않는다.
+- 진짜 엔진 `Core.apps` 가 준 결과(정렬된 `ㄱ  갤러리 · 계산기\nㅋ  카카오톡`)·초성 검색
+  (`ㅋㅋㅇㅌ` → `ㅋ  카카오톡`)·빈 결과·머리글 없는 줄까지.
+- 기존 Rust 72 · JVM 126 · 화면 72 는 그대로 통과한다.
+- `tools/jvm-test.sh` 가 `AllAppsText.java` 와 `TestAllApps.java` 를 함께 컴파일·실행한다.
+
+### 남은 것
+
+- 실기기(갤럭시 S25)에서 긴 묶음이 접히는 모양 확인 — 이 환경에는 에뮬레이터가 없다
+- 초성 뒤 빈칸은 두 칸 고정 — 묶음마다 너비를 맞추는 들여쓰기는 하지 않는다
+
 ## v1.0.7 — 2026-12-16 (versionCode 8)
 
 **시간 글자는 원형 시계를 켜기만 한다 + 원형 시계를 짧게 눌러도 꺼지지 않는다 + 원형 시계를 꾹 끌어 `휴지통` 에 버려 끈다.**

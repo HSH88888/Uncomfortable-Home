@@ -11,7 +11,7 @@ pub mod layout;
 pub mod store;
 pub mod time;
 
-pub const VERSION: &str = "1.0.7";
+pub const VERSION: &str = "1.0.8";
 
 /// update-list 의 이 앱 id.
 pub const UPDATE_ID: &str = "inconvenient-home";

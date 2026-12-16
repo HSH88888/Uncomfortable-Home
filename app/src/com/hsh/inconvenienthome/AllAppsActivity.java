@@ -128,33 +128,25 @@ public class AllAppsActivity extends BaseActivity {
     }
 
     private void render(String query) {
-        String[] lines = Core.apps(query, raw);
-        SpannableStringBuilder sb = new SpannableStringBuilder();
+        // 글자 배치(한 줄로 이은 초성과 앱 이름, 각 글자의 자리)는 AllAppsText 가 정한다(v1.0.8).
+        // 여기서는 그 자리에 색과 링크만 입힌다.
+        AllAppsText.Layout lay = AllAppsText.layout(Core.apps(query, raw));
+        SpannableStringBuilder sb = new SpannableStringBuilder(lay.text);
         Typeface tf = Ui.tf(this);
-        for (String line : lines) {
-            if (line.startsWith("H\t")) {
-                String head = line.substring(2);
-                if (sb.length() > 0) sb.append('\n');
-                int start = sb.length();
-                sb.append(head).append('\n');
-                sb.setSpan(new ForegroundColorSpan(Ui.DIM), start, sb.length(),
+        int size = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 17,
+                getResources().getDisplayMetrics());
+        for (AllAppsText.Group g : lay.groups) {
+            if (g.headEnd > g.headStart) {
+                sb.setSpan(new ForegroundColorSpan(Ui.DIM), g.headStart, g.headEnd,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            } else if (line.startsWith("I\t")) {
-                String items = line.substring(2);
-                String[] names = items.split(" · ");
-                for (int i = 0; i < names.length; i++) {
-                    if (i > 0) sb.append(" · ");
-                    int start = sb.length();
-                    sb.append(names[i]);
-                    sb.setSpan(new AppLink(names[i]), start, sb.length(),
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    sb.setSpan(new ForegroundColorSpan(Ui.FG), start, sb.length(),
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    sb.setSpan(new android.text.style.AbsoluteSizeSpan(
-                                    (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 17,
-                                            getResources().getDisplayMetrics())),
-                            start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
+            }
+            for (AllAppsText.Item it : g.items) {
+                sb.setSpan(new AppLink(it.name), it.start, it.end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(Ui.FG), it.start, it.end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.AbsoluteSizeSpan(size),
+                        it.start, it.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
         if (sb.length() == 0) {

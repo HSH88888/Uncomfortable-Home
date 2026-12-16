@@ -43,9 +43,12 @@ find tools/jvm/stubs -name '*.java' > "$OUT/stubs.txt"
     app/src/com/hsh/inconvenienthome/Prefs.java \
     app/src/com/hsh/inconvenienthome/Ui.java \
     app/src/com/hsh/inconvenienthome/HomeView.java \
+    app/src/com/hsh/inconvenienthome/AllAppsText.java \
     tools/jvm/TestCore.java \
-    tools/jvm/TestHomeView.java
+    tools/jvm/TestHomeView.java \
+    tools/jvm/TestAllApps.java
 
 echo "==> 4/4 JVM 테스트"
 "$JDK/bin/java" -Djava.library.path="$OUT" -cp "$OUT/classes" com.hsh.inconvenienthome.TestCore
 "$JDK/bin/java" -Djava.library.path="$OUT" -cp "$OUT/classes" com.hsh.inconvenienthome.TestHomeView
+"$JDK/bin/java" -Djava.library.path="$OUT" -cp "$OUT/classes" com.hsh.inconvenienthome.TestAllApps
