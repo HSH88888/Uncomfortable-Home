@@ -207,9 +207,6 @@ def home(path, todos, clock="화 12:00", serif=False, big=None, bigat=None,
             d.ellipse([cx + gx * pitch - rad, cy + gy * pitch - rad,
                        cx + gx * pitch + rad, cy + gy * pitch + rad], fill=dot_color)
 
-    if circ is not None:
-        big_clock(d, circ[2] * 2, circ[1], clock.split(" ")[-1], big[1], serif=serif, cx=circ[0])
-
     if trash is not None:
         bw = min(W * 0.46, dp(210))
         bh = H * 0.08
@@ -219,6 +216,10 @@ def home(path, todos, clock="화 12:00", serif=False, big=None, bigat=None,
                     width=max(1, int(round(dp(2.5 if trash == "놓으면 삭제" else 1)))))
         text(d, (W / 2, t + bh / 2), trash, 17 if trash == "놓으면 삭제" else 16,
              FG, anchor="mm", serif=serif)
+
+    # v1.0.7 — 끌고 있는 원형 시계는 휴지통보다 위에 그린다(HomeView.onDraw 와 같은 순서).
+    if circ is not None:
+        big_clock(d, circ[2] * 2, circ[1], clock.split(" ")[-1], big[1], serif=serif, cx=circ[0])
 
     img.save(path)
     print("wrote", path)

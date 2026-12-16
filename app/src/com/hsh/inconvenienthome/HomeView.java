@@ -43,6 +43,11 @@ import java.util.ArrayList;
  * ({@link #glyphRect} ↔ {@link Cover#overlapsRect}) — 회색과 터치 차단이 1:1 로 맞는다.
  * ② 제자리 꾹 누르기가 손가락 흔들림 때문에 끌기로 넘어가지 않도록 슬롭을 {@code 12dp} 로 넓혔다.
  * ③ 할 일을 끌고 있을 때만 화면 아래에 {@code 휴지통} 이 나타나, 그 위에 놓으면 그 할 일을 지운다.
+ *
+ * <p>v1.0.7 — 원형 시계는 <b>켜는 길과 끄는 길이 다르다</b>.
+ * 시간({@code 화 16:42}) 글자를 짧게 누르면 켜지기만 하고(이미 켜져 있어도 그대로),
+ * 원형 시계 자체를 짧게 눌러도 아무 일이 없다 — 실수로 사라지지 않는다.
+ * 끄기는 <b>원형 시계를 꾹 끌어 휴지통에 버리는 것</b> 하나뿐이다(할 일과 같은 휴지통).
  */
 public class HomeView extends View {
 
@@ -67,8 +72,11 @@ public class HomeView extends View {
 
         void onAllApps();
 
-        /** 화 16:42 또는 큰 시계를 짧게 눌렀다. */
-        void onToggleBigClock();
+        /** 화 16:42 를 짧게 눌렀다 — 원형 시계를 켠다(이미 켜져 있어도 그대로, 끄지 않는다). */
+        void onShowBigClock();
+
+        /** 원형 시계를 꾹 끌어 휴지통에 버렸다 — 그 시계를 끈다. */
+        void onHideBigClock();
 
         /** 요소를 새 자리(정규화 좌표)로 옮겼다. */
         void onMove(String id, float x, float y);
@@ -123,12 +131,12 @@ public class HomeView extends View {
     /** 점 메뉴(⋮⋮⋮) 3×3 의 간격·점 반지름 — 그리기와 가려짐 판정이 같은 값을 쓴다. */
     private static final float DOTS_PITCH_DP = 6.2f;
     private static final float DOTS_RAD_DP = 1.6f;
-    /** 휴지통은 화면 아래 8% 띠의 가운데 — 끌고 있는 할 일이 있을 때만 보인다. */
+    /** 휴지통은 화면 아래 8% 띠의 가운데 — 끌고 있는 할 일이나 원형 시계가 있을 때만 보인다. */
     private static final float TRASH_H = 0.08f;
     private static final float TRASH_W = 0.46f;
     private static final float TRASH_MAX_W_DP = 210f;
     private static final float TRASH_BOTTOM = 0.98f;
-    /** 지금 휴지통이 보이는가 — 할 일을 끌고 있을 때만. */
+    /** 지금 휴지통이 보이는가 — 할 일이나 원형 시계를 끌고 있을 때만. */
     private boolean trashOn;
     /** 손가락이 휴지통 위에 있는가 — 있으면 테두리가 굵어지고 "놓으면 삭제". */
     private boolean trashHot;
@@ -459,10 +467,14 @@ public class HomeView extends View {
                 long held = e.getEventTime() - downAt;
                 if (dragging && dragElem != null) {
                     if (trashOn && inTrash(e.getX(), e.getY())) {
-                        // 휴지통 위에서 손을 뗐다 — 옮기지 않고 지운다(onMove 는 부르지 않는다).
-                        int idx = trashTodo >= 0 ? trashTodo : todoIndex(dragElem.id);
+                        // 휴지통 위에서 손을 뗐다 — 옮기지 않고 버린다(onMove 는 부르지 않는다).
+                        boolean clock = isBigClock(dragElem);
+                        int idx = clock ? -1 : (trashTodo >= 0 ? trashTodo : todoIndex(dragElem.id));
                         clearDrag();
-                        if (idx >= 0) {
+                        if (clock) {
+                            // 원형 시계를 버렸다 — 시계를 끈다(v1.0.7).
+                            host.onHideBigClock();
+                        } else if (idx >= 0) {
                             host.onDeleteTodo(idx);
                         }
                         return true;
@@ -508,14 +520,14 @@ public class HomeView extends View {
         }
     }
 
-    /** 방금 꾹 눌러 잡은 요소로 끌기를 시작한다 — 할 일이면 휴지통을 펼친다. */
+    /** 방금 꾹 눌러 잡은 요소로 끌기를 시작한다 — 할 일이나 원형 시계면 휴지통을 펼친다. */
     private void startDrag() {
         dragging = true;
         dragElem = hit;
         grabDx = downX - dragElem.x * getWidth();
         grabDy = downY - dragElem.y * getHeight();
         trashTodo = todoIndex(dragElem.id);
-        trashOn = trashTodo >= 0; // 할 일을 끌 때만 휴지통이 보인다
+        trashOn = trashTodo >= 0 || isBigClock(dragElem); // 할 일·원형 시계를 끌 때만 휴지통이 보인다
         trashHot = false;
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         if (trashOn) invalidate();
@@ -759,8 +771,12 @@ public class HomeView extends View {
         }
         if ("add".equals(e.id)) {
             host.onAdd();
-        } else if ("clock".equals(e.id) || "bigclock".equals(e.id)) {
-            host.onToggleBigClock();
+        } else if ("clock".equals(e.id)) {
+            // 시간 글자는 켜기만 한다 — 이미 켜져 있을 때 눌러도 꺼지지 않는다(v1.0.7).
+            host.onShowBigClock();
+        } else if ("bigclock".equals(e.id)) {
+            // 원형 시계 자체를 짧게 눌러도 아무 일 없다 — 실수로 사라지지 않게(끄기는 휴지통으로).
+            return;
         } else if ("cal".equals(e.id)) {
             host.onCalendar();
         } else if ("mic".equals(e.id)) {
@@ -786,6 +802,11 @@ public class HomeView extends View {
         if (e == null) return;
         int i = todoIndex(e.id);
         if (i >= 0) host.onEdit(i);
+    }
+
+    /** 끌고 있는 요소가 원형 시계인가 — 휴지통에 놓으면 자리를 옮기지 않고 시계를 끈다(v1.0.7). */
+    private static boolean isBigClock(Elem e) {
+        return e != null && "bigclock".equals(e.id);
     }
 
     /** "t3" → 3. 할 일 요소가 아니면 -1. */

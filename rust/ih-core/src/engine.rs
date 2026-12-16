@@ -196,6 +196,20 @@ pub fn call(cmd: &str) -> String {
                 "0".to_string()
             }
         }),
+        // home.setBigClock\n<0|1> — 원형 시계를 켜거나 끈다. 켜기(1)는 이미 켜져 있어도 그대로다.
+        // 시간(`화 16:42`)을 짧게 누르면 켜기만 하고, 끄기는 시계를 휴지통에 버릴 때만(v1.0.7).
+        "home.setBigClock" => with_state(|st| {
+            let on = match arg(0).trim() {
+                "1" | "true" | "on" => true,
+                "0" | "false" | "off" | "" => false,
+                other => return err(&format!("켜기·끄기는 1 아니면 0 입니다: {}", other)),
+            };
+            if st.doc.set_big_clock(on) {
+                "1".to_string()
+            } else {
+                "0".to_string()
+            }
+        }),
         // home.scaleClock\n<scale> — 원형 시계의 크기 배율(0.4~2.5). 자른 뒤의 값을 돌려준다.
         "home.scaleClock" => with_state(|st| {
             let s = st.doc.set_big_clock_scale(float_of(arg(0)).unwrap_or(1.0));
@@ -614,6 +628,31 @@ mod tests {
         call("home.toggleBigClock");
         let blob = call("dump");
         assert!(blob.contains("S\tbigclock=1"), "{}", blob);
+    }
+
+    #[test]
+    fn home_set_big_clock_only_turns_on_or_off() {
+        let _g = guard();
+        reset();
+        // 켜기는 이미 켜져 있어도 그대로다 — 시간 글자를 두 번 눌러도 시계가 사라지지 않는다.
+        assert_eq!(call("home.setBigClock\n1"), "1");
+        assert_eq!(call("home.setBigClock\n1"), "1");
+        let out = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        assert!(out.contains("bigclock"), "{}", out);
+        // 끄기는 휴지통에 버린 경우 — 꺼진 뒤 또 꺼도 그대로다.
+        assert_eq!(call("home.setBigClock\n0"), "0");
+        assert_eq!(call("home.setBigClock\n0"), "0");
+        let out2 = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        assert!(!out2.contains("bigclock"));
+        // 저장되는 것도 toggle 과 같다.
+        call("home.setBigClock\n1");
+        assert!(call("dump").contains("S\tbigclock=1"));
+        call("home.setBigClock\n0");
+        assert!(!call("dump").contains("S\tbigclock=1"));
+        // 1·0·true·false·on·off 만 받는다.
+        assert!(call("home.setBigClock\n예").starts_with("err"));
+        assert_eq!(call("home.setBigClock\ntrue"), "1");
+        assert_eq!(call("home.setBigClock\noff"), "0");
     }
 
     #[test]

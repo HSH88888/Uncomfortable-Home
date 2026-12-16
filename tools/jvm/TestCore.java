@@ -181,6 +181,16 @@ public final class TestCore {
         check(field(big, 11).contains("12월 15일"), "큰 시계 날짜: " + field(big, 11));
         eq(Core.call("home.toggleBigClock"), "0", "큰 시계 끄기");
 
+        // v1.0.7 — 켜기는 이미 켜져 있어도 그대로, 끄기는 시계를 버릴 때만
+        eq(Core.call("home.setBigClock\n1"), "1", "setBigClock 1 — 시간 글자로 켜기");
+        eq(Core.call("home.setBigClock\n1"), "1", "setBigClock 1 을 또 — 켜진 채 그대로(안 꺼진다)");
+        check(String.join("\n", Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540))
+                .contains("bigclock"), "두 번 켜도 시계가 있다");
+        eq(Core.call("home.setBigClock\n0"), "0", "setBigClock 0 — 휴지통에 버려 끄기");
+        check(!String.join("\n", Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540))
+                .contains("bigclock"), "버리면 시계가 없다");
+        check(Core.call("home.setBigClock\n아니오").startsWith("err"), "setBigClock 은 1·0 만 받는다");
+
         // 원형 시계의 크기 — 두 손가락 배율 (v1.0.4)
         Core.call("home.toggleBigClock");
         eq(Core.call("home.clockScale"), "1.0000", "시계 크기는 처음엔 1.0");

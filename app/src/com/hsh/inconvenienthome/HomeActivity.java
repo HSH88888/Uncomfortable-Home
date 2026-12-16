@@ -203,8 +203,16 @@ public class HomeActivity extends Activity implements HomeView.Host {
     }
 
     @Override
-    public void onToggleBigClock() {
-        Store.toggleBigClock(this);
+    public void onShowBigClock() {
+        // 시간 글자를 짧게 눌렀다 — 켜기만 한다. 이미 켜져 있어도 그대로다(끄기는 휴지통으로).
+        Store.showBigClock(this);
+        if (view != null) view.refresh();
+    }
+
+    @Override
+    public void onHideBigClock() {
+        // 원형 시계를 휴지통에 버렸다 — 시계를 끈다.
+        Store.hideBigClock(this);
         if (view != null) view.refresh();
     }
 

@@ -422,7 +422,13 @@ impl Doc {
 
     /// 위쪽 큰 시계를 켜고 끈다. 켜져 있으면 true.
     pub fn toggle_big_clock(&mut self) -> bool {
-        self.big_clock = !self.big_clock;
+        self.set_big_clock(!self.big_clock)
+    }
+
+    /// 위쪽 큰 시계를 켜거나 끈다 — 켜기는 이미 켜져 있어도 그대로다(v1.0.7).
+    /// 켜져 있으면 true.
+    pub fn set_big_clock(&mut self, on: bool) -> bool {
+        self.big_clock = on;
         self.big_clock
     }
 

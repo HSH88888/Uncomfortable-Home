@@ -6,7 +6,7 @@ import android.text.TextPaint;
 import android.view.MotionEvent;
 
 /**
- * 기기 없이 PC JVM 에서 <b>진짜 {@link HomeView}</b> 를 돌려 보는 테스트 — v1.0.6.
+ * 기기 없이 PC JVM 에서 <b>진짜 {@link HomeView}</b> 를 돌려 보는 테스트 — v1.0.7.
  *
  * <p>얇은 안드로이드 스텁(`tools/jvm/stubs`)과 진짜 Rust 엔진(`libihcore.so`) 위에서 화면을
  * 실제로 그리고, 손가락 사건을 보낸다. 눈이 아니라 값으로 확인한다:
@@ -14,8 +14,9 @@ import android.view.MotionEvent;
  * <ul>
  *   <li>그려진 글자의 색({@link Ui#BLOCKED} 회색인가) ↔ 그 자리를 눌렀을 때 그 요소의 동작이
  *       불리는가 — 회색이면 절대 안 눌리고, 시계와 겹치면 무조건 회색 (1:1)</li>
- *   <li>할 일을 끌 때만 휴지통이 나타나고, 휴지통 위에 놓으면 {@code onDeleteTodo},
- *       밖에 놓으면 {@code onMove}</li>
+ *   <li>할 일이나 원형 시계를 끌 때만 휴지통이 나타나고, 휴지통 위에 놓으면 할 일은
+ *       {@code onDeleteTodo}, 시계는 {@code onHideBigClock}, 밖에 놓으면 {@code onMove}</li>
+ *   <li>시간 글자는 켜기만 하고(두 번 눌러도 켜진 채), 원형 시계를 짧게 눌러도 아무 일 없다(v1.0.7)</li>
  *   <li>제자리 꾹 누르기(12dp 안쪽 흔들림)는 끌기가 아니라 {@code onEdit}</li>
  * </ul>
  *
@@ -69,7 +70,8 @@ public final class TestHomeView {
         int deletes;
         int edits;
         int completes;
-        int toggles;
+        int shows;
+        int hides;
         String movedId;
 
         public void onAdd() {
@@ -116,9 +118,18 @@ public final class TestHomeView {
             last = "allapps";
         }
 
-        public void onToggleBigClock() {
-            last = "toggle";
-            toggles++;
+        public void onShowBigClock() {
+            // HomeActivity → Store.showBigClock 과 같은 일 — 엔진에 켜기만 부탁한다.
+            last = "show";
+            shows++;
+            Core.call("home.setBigClock\n1");
+        }
+
+        public void onHideBigClock() {
+            // HomeActivity → Store.hideBigClock 과 같은 일.
+            last = "hide";
+            hides++;
+            Core.call("home.setBigClock\n0");
         }
 
         public void onMove(String id, float x, float y) {
@@ -516,7 +527,10 @@ public final class TestHomeView {
         rec = new Rec();
         v = view(rec);
         tap(v, cellCx, cellCy);
-        eq(rec.last, "toggle", "칸 가운데 회귀: 칸 가운데를 누르면 시계가 잡힌다");
+        // v1.0.7 — 원형 시계 자체를 짧게 눌러도 이제 아무 일도 없다(실수로 사라지지 않게).
+        // 시계가 그 터치를 잡아 아래 할 일이 눌리지 않는 것만 확인한다.
+        check(rec.last == null && rec.completes == 0 && rec.hides == 0,
+                "칸 가운데 회귀: 시계가 터치를 잡고, 짧게 눌러도 아무 일 없다 — " + rec.last);
 
         // ── 11. 회색 할 일은 꾹 눌러도 잡히지 않는다 ─────
         Core.load("");
@@ -540,7 +554,8 @@ public final class TestHomeView {
             move(v, (gg[0] + gg[2]) / 2f + dp(30f), (gg[1] + gg[3]) / 2f, 700L);
             cv = new Canvas();
             v.draw(cv);
-            check(trashRect(cv) == null, "회색 할 일: 끌기가 시작되지 않아 휴지통도 없다");
+            // v1.0.7 — 그 자리에서 잡히는 것은 시계다. 시계는 끌면 휴지통을 열므로 휴지통이 보인다.
+            check(trashRect(cv) != null, "회색 할 일: 그 자리를 끌면 시계가 잡혀 휴지통이 열린다");
             up(v, (gg[0] + gg[2]) / 2f + dp(30f), (gg[1] + gg[3]) / 2f, 800L);
             // 그 자리를 누르면 회색 할 일이 아니라 그 위의 시계가 잡힌다(시계가 원 안을 다 가진다).
             check(rec.movedId == null || !rec.movedId.equals(grayTodo.id),
@@ -549,6 +564,91 @@ public final class TestHomeView {
             eq(rec.completes, 0, "회색 할 일: 완료되지 않는다");
             eq(rec.deletes, 0, "회색 할 일: 지워지지도 않는다");
         }
+
+        // ── 12. 시간 글자를 짧게 누르면 원형 시계가 켜진다 ──
+        doc("회의", "보안");
+        rec = new Rec();
+        v = view(rec);
+        rs = rows();
+        check(row(rs, "bigclock") == null, "v1.0.7: 처음엔 원형 시계가 없다");
+        Row clk = row(rs, "clock");
+        float[] gc = glyph(clk);
+        tap(v, (gc[0] + gc[2]) / 2f, (gc[1] + gc[3]) / 2f);
+        eq(rec.last, "show", "시간 글자를 누르면 onShowBigClock");
+        eq(rec.shows, 1, "시간 글자를 누르면 켜기 한 번");
+        eq(rec.hides, 0, "시간 글자로는 끄지 않는다");
+        rs = rows();
+        check(row(rs, "bigclock") != null, "시간 글자를 누르면 원형 시계가 켜진다");
+
+        // 이미 켜져 있을 때 또 눌러도 꺼지지 않는다 — 시계를 시간 글자에서 떼어 놓고 누른다.
+        Core.call("home.move\nbigclock\n0.0200\n0.0200");
+        rs = rows();
+        Row clk2 = row(rs, "clock");
+        float[] gc2 = glyph(clk2);
+        check(!Cover.inside(clockCircle(rs), (gc2[0] + gc2[2]) / 2f, (gc2[1] + gc2[3]) / 2f),
+                "켜진 시계가 시간 글자를 덮지 않게 두었다");
+        tap(v, (gc2[0] + gc2[2]) / 2f, (gc2[1] + gc2[3]) / 2f);
+        eq(rec.shows, 2, "켜져 있을 때 시간 글자를 또 눌러도 켜기가 한 번 더 불린다");
+        eq(rec.hides, 0, "켜져 있을 때 시간 글자를 또 눌러도 끄지 않는다");
+        check(row(rows(), "bigclock") != null, "시계는 켜진 채 그대로 있다");
+
+        // ── 13. 원형 시계 자체를 짧게 눌러도 아무 일 없다 ──
+        Row bigNow = row(rows(), "bigclock");
+        float bcx = bigNow.x * W + bigNow.w * W / 2f;
+        float bcy = bigNow.y * H + bigNow.h * H / 2f;
+        rec = new Rec();
+        v = view(rec);
+        tap(v, bcx, bcy);
+        check(rec.last == null, "시계 한가운데를 짧게 눌러도 아무 일 없다 — " + rec.last);
+        eq(rec.hides, 0, "시계를 짧게 눌러도 꺼지지 않는다");
+        eq(rec.shows, 0, "시계를 짧게 눌러도 켜기를 부르지 않는다");
+        eq(rec.completes, 0, "시계 밑의 할 일도 눌리지 않는다");
+        check(row(rows(), "bigclock") != null, "시계는 그대로 있다");
+
+        // ── 14. 원형 시계를 끌어 휴지통에 버리면 꺼진다 ──
+        rec = new Rec();
+        v = view(rec);
+        down(v, bcx, bcy, 0L);
+        move(v, bcx + dp(30f), bcy, 600L);
+        cv = new Canvas();
+        v.draw(cv);
+        check(cv.has("휴지통"), "시계를 끌면 휴지통이 나타난다");
+        Canvas.Rect box3 = trashRect(cv);
+        check(box3 != null, "시계를 끌 때도 휴지통 박스가 있다");
+        if (box3 != null) {
+            check(box3.box[1] >= H * 0.89f && box3.box[3] <= H, "시계용 휴지통도 화면 아래 10% 띠");
+            float tcx = (box3.box[0] + box3.box[2]) / 2f;
+            float tcy = (box3.box[1] + box3.box[3]) / 2f;
+            move(v, tcx, tcy, 700L);
+            cv = new Canvas();
+            v.draw(cv);
+            check(cv.has("놓으면 삭제"), "시계가 휴지통 위에 오면 \"놓으면 삭제\"");
+            up(v, tcx, tcy, 800L);
+            eq(rec.hides, 1, "휴지통에 버리면 onHideBigClock 한 번");
+            eq(rec.moves, 0, "버릴 때는 onMove 를 부르지 않는다");
+            eq(rec.deletes, 0, "시계를 버릴 때 할 일은 지우지 않는다");
+            check(row(rows(), "bigclock") == null, "버리면 원형 시계가 꺼진다");
+            cv = new Canvas();
+            v.draw(cv);
+            check(!cv.has("휴지통") && !cv.has("놓으면 삭제") && trashRect(cv) == null,
+                    "버린 뒤에는 휴지통이 사라진다");
+        }
+
+        // ── 15. 원형 시계를 휴지통 밖에서 놓으면 자리만 옮긴다 ──
+        Core.call("home.setBigClock\n1");
+        rec = new Rec();
+        v = view(rec);
+        Row big2 = row(rows(), "bigclock");
+        float cx2 = big2.x * W + big2.w * W / 2f;
+        float cy2 = big2.y * H + big2.h * H / 2f;
+        down(v, cx2, cy2, 0L);
+        move(v, cx2 + dp(30f), cy2, 600L);
+        move(v, 400f, 700f, 700L);
+        up(v, 400f, 700f, 800L);
+        eq(rec.moves, 1, "휴지통 밖에서 놓으면 onMove 한 번");
+        eq(rec.movedId, "bigclock", "옮긴 요소는 원형 시계");
+        eq(rec.hides, 0, "밖에서 놓으면 시계를 끄지 않는다");
+        check(row(rows(), "bigclock") != null, "밖에서 놓으면 시계는 그대로 있다");
 
         System.out.println();
         System.out.println("HomeView 테스트: " + passed + " 통과, " + failed + " 실패");

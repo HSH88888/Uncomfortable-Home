@@ -82,9 +82,16 @@ public final class Store {
         save(c);
     }
 
-    /** 위쪽 큰 시계를 켜고 끈다. 켜졌으면 true. */
-    public static boolean toggleBigClock(Context c) {
-        String r = Core.call("home.toggleBigClock");
+    /** 원형 시계를 켠다 — 이미 켜져 있어도 그대로다(끄기는 휴지통으로만, v1.0.7). */
+    public static boolean showBigClock(Context c) {
+        String r = Core.call("home.setBigClock\n1");
+        save(c);
+        return "1".equals(r);
+    }
+
+    /** 원형 시계를 끈다 — 시계를 꾹 끌어 휴지통에 버렸을 때. */
+    public static boolean hideBigClock(Context c) {
+        String r = Core.call("home.setBigClock\n0");
         save(c);
         return "1".equals(r);
     }
