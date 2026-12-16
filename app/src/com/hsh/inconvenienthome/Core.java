@@ -155,6 +155,31 @@ public final class Core {
         return isError(s) ? "" : s;
     }
 
+    // ── 원형 시계의 크기 ────────────────────────────────
+    /** 시계 크기 배율 — 0.4 ~ 2.5. 저장은 하지 않고 엔진 안에서만 바꾼다(핀치 미리보기). */
+    public static float setClockScale(float scale) {
+        String s = call("home.scaleClock\n" + f4(scale));
+        try {
+            return Float.parseFloat(s.trim());
+        } catch (Throwable t) {
+            return clockScale();
+        }
+    }
+
+    /** 지금 저장된 시계 크기 배율 — 모르면 1.0. */
+    public static float clockScale() {
+        String s = call("home.clockScale");
+        try {
+            return Float.parseFloat(s.trim());
+        } catch (Throwable t) {
+            return 1f;
+        }
+    }
+
+    private static String f4(float v) {
+        return String.format(java.util.Locale.US, "%.4f", v);
+    }
+
     /// 기기 시간대(분) — 화면이 아니라 값만 넘긴다.
     public static int tzMinutes() {
         return java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000;

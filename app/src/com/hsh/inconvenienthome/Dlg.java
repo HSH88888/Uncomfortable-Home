@@ -122,6 +122,23 @@ public final class Dlg {
         d.show();
     }
 
+    /** 글자 버튼 여러 개를 한 줄로 — [열기 · 앱 정보 · 제거]. */
+    public static void actions(Activity a, String title, String note, String[] labels, OnPick pick) {
+        LinearLayout col = body(a);
+        if (title != null && !title.isEmpty()) col.addView(label(a, title, 17, Ui.FG));
+        if (note != null && !note.isEmpty()) {
+            TextView n = Ui.tv(a, note, 13, Ui.DIM);
+            n.setPadding(0, 0, 0, Ui.dp(a, 10));
+            col.addView(n);
+        }
+        final Dialog d = shell(a, col);
+        col.addView(buttons(a, labels, index -> {
+            d.dismiss();
+            pick.on(index);
+        }));
+        d.show();
+    }
+
     /** 알림. */
     public static Dialog message(Activity a, String title, String text) {
         return message(a, title, text, null, null);

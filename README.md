@@ -3,11 +3,30 @@
 **일부러 불편한, 그래서 눈이 편한 홈 화면.**
 검은 바탕에 흰 글자와 1dp 선, 그리고 점 아홉 개. 아이콘도 색도 사진도 없다.
 
-- 패키지 `com.hsh.inconvenienthome` · v1.0.3 (versionCode 4) · minSdk 30 / targetSdk 34
+- 패키지 `com.hsh.inconvenienthome` · v1.0.4 (versionCode 5) · minSdk 30 / targetSdk 34
 - APK 약 **1.5MB** (한글 글꼴 다섯 벌 포함, AndroidX·Kotlin·외부 SDK 0개)
 - 두뇌는 **순수 Rust**(`rust/ih-core`, 외부 crate 0개) · 화면은 얇은 Java 껍데기
 
 ![홈 v1.0.1 미리보기](docs/preview-home-v101.png)
+
+## v1.0.4 에서 달라진 것
+
+1. **모든 앱 — 앱 이름을 꾹 눌러 제거** — 문단 속 앱 이름을 길게 누르면 검은 창에
+   `[열기 · 앱 정보 · 제거]` 가 뜬다. `열기` 는 그 앱, `앱 정보` 는 안드로이드 설정의 그 앱 화면
+   (`ACTION_APPLICATION_DETAILS_SETTINGS`), `제거` 는 시스템의 제거 창(`Intent.ACTION_DELETE`)이다.
+   꾹 눌러 창이 뜬 뒤 손을 뗄 때 `ClickableSpan.onClick` 이 또 불리지 않도록 그 터치의 UP 은
+   `LongPressLinks` 가 삼킨다. 시스템 앱처럼 지울 수 없으면 그 사실을 글로 알리고,
+   목록은 화면으로 돌아올 때마다 다시 그린다.
+2. **위쪽 큰 시계가 원형 아날로그 시계가 되었다** — 검은 바탕에 얇은 흰 원, 12시간 눈금
+   (12·3·6·9 는 길고 굵게), 굵고 짧은 시침, 가늘고 긴 분침, 중심점, 원 아래 작은 회색 날짜.
+   시각은 5초마다 다시 그린다.
+3. **두 손가락으로 시계 크기 조절** — 시계가 켜져 있을 때 두 손가락을 벌리거나 오므리면
+   0.4배~2.5배 사이에서 실시간으로 커지고 작아진다. 손을 떼면 `home.scaleClock` 으로 Rust 코어에
+   저장되어(`S bigscale=…`) 앱을 다시 열어도 그 크기다. 화면 폭보다 커지지 않고, 커지면
+   아래 `화 16:42` 줄을 덮지 않도록 위로 자란다. 핀치 중에는 한 손가락 끌기·탭이 동작하지 않는다.
+4. **기본 배치로 되돌리기**는 시계 크기도 1.0 으로 되돌린다.
+
+![원형 시계](docs/preview-clock-v104.png)
 
 ## v1.0.3 에서 달라진 것
 
@@ -61,7 +80,7 @@ state	new	version	1.0.2	apk_url	https://…/InconvenientHome-v1.0.2.apk
 온도 확인     현관 등
 주유          추가
 ────────────────────────────  1dp
-        화 16:42              ← 탭하면 위에 큰 시계, 5초마다 갱신
+        화 16:42              ← 탭하면 위에 원형 시계, 5초마다 갱신
 ────────────────────────────  1dp
    달력       마이크       완료
 ────────────────────────────  1dp
@@ -71,6 +90,7 @@ state	new	version	1.0.2	apk_url	https://…/InconvenientHome-v1.0.2.apk
 - 모든 요소(개별 할 일, 시계, 큰 시계, 달력·마이크·완료, 전화·문자·카톡·⋮⋮⋮, 가로선 3개)를
   **꾹 눌러 끌어** 규격·격자 없이 화면 어디든 옮길 수 있다. 길게 누른 채 움직이지 않으면
   할 일은 수정·삭제 창이 열린다.
+- 원형 시계는 **두 손가락**으로 0.4~2.5배 키우고 줄인다. 크기는 다른 요소의 자리와 함께 저장된다.
 - 옮긴 자리는 화면 비율 좌표라 기기 크기가 달라도 같은 자리에 놓인다.
   화면 밖으로 완전히 나가지 않게 절반까지만 나가도록 막는다.
 - 기본 홈 앱(`CATEGORY_HOME`)과 홈 위젯(`HomeWidget`)을 모두 지원한다.
@@ -80,6 +100,7 @@ state	new	version	1.0.2	apk_url	https://…/InconvenientHome-v1.0.2.apk
 
 아이콘 없이 책 한 페이지 같은 문단. 초성 머리글(`ㄱ ㄴ ㄷ`)로 묶고 `·` 로 잇는다.
 각 이름을 누르면 그 앱이 열리고, 위 검색창은 초성으로도 찾는다(`ㅋㅋㅇㅌ` → 카카오톡).
+이름을 **꾹 누르면** `[열기 · 앱 정보 · 제거]` 창이 뜬다 — v1.0.4.
 
 ### 3. 전화 (`DialerActivity`)
 
@@ -116,7 +137,7 @@ state	new	version	1.0.2	apk_url	https://…/InconvenientHome-v1.0.2.apk
 
 ```
 rust/ih-core (외부 crate 0개, std만)
-  store.rs   할 일·끝난 일·달력 메모·글꼴·요소 자리(P)·큰 시계를 담은 문서(v1)
+  store.rs   할 일·끝난 일·달력 메모·글꼴·요소 자리(P)·큰 시계·시계 크기를 담은 문서(v1)
   layout.rs  홈 요소의 자리 계산 — 기본 배치(v1.0.0 그대로) + 옮긴 자리 덮기
   hangul.rs  초성, 가나다 정렬, 초성 검색(부분 수열)
   time.rs    달력 계산(윤년·요일·월 격자), 기기 시각 → 날짜
@@ -140,8 +161,10 @@ Core.call("home.rows");          // → "회의\t보안"
 Core.call("home.layout\n1080\n2340\n2.75\n2.75\n<ms>\n540");
 // → "t0\ttext\t0.04583\t0.01645\t0.42616\t0.05406\t0.05213\tl\t57.75\t0\t회의\t"
 Core.call("home.move\nclock\n0.1000\n0.2000");   // 옮긴 자리 저장 → dump
-Core.call("home.resetLayout");                    // 기본 배치로
+Core.call("home.resetLayout");                    // 기본 배치로 (시계 크기도 1.0)
 Core.call("home.toggleBigClock");                 // → "1" / "0"
+Core.call("home.scaleClock\n1.5000");             // 원형 시계 배율 0.4~2.5 → "1.5000"
+Core.call("home.clockScale");                     // → "1.5000"
 Core.call("cal.month\n2026\n12\n<ms>\n540");
 Core.call("apps\nㅋㅋㅇㅌ\n<이름\t구성요소 줄들>");
 ```
@@ -172,7 +195,7 @@ id  kind  x  y  w  h  by  align  size  dim  text  sub
 ## 빌드
 
 ```sh
-sh build.sh              # 전체 → dist/InconvenientHome-v1.0.3.apk
+sh build.sh              # 전체 → dist/InconvenientHome-v1.0.4.apk
 sh build.sh --no-rust    # Rust 는 그대로 두고 앱만
 ```
 
@@ -186,12 +209,12 @@ Gradle 없이 `aapt2 → javac → d8 → zipalign → apksigner` 순서로 만�
 sh tools/jvm-test.sh     # cargo test + PC JVM 에서 JNI 다리까지 실제로 확인
 ```
 
-- Rust 단위 테스트 **67개** — 문서 왕복, 자리 저장·되돌리기, 배치 계산, 초성, 달력 격자,
+- Rust 단위 테스트 **71개** — 문서 왕복, 자리·시계 크기 저장·되돌리기, 배치 계산, 초성, 달력 격자,
   번호 나누기, 목록 정렬, 다이얼 버퍼, updates.json 판단, 글꼴 다섯 순환, 명령 전부
-- JVM 테스트 **79개** — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령 79개를 확인
+- JVM 테스트 **100개** — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령 100개를 확인
 - 미리보기용 배치 덤프: `cargo run -p ih-core --example layout -- 1080 2340 2.75 big`
 
-## 아직 안 하는 것 (v1.0.3)
+## 아직 안 하는 것 (v1.0.4)
 
 - MMS 는 받지 않는다 (기본 문자 앱의 네 요소 중 WAP PUSH 리시버는 자리만 지킨다)
 - 영상 통화·통화 녹음·스팸 차단 없음

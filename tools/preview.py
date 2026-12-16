@@ -37,7 +37,43 @@ def line(d, x1, y1, x2, y2, color=FG, w=None):
     d.line([x1, y1, x2, y2], fill=color, width=int(w or max(1, dp(1))))
 
 
-def home(path, todos, clock="화 12:00", serif=False):
+def big_clock(d, face, cy, clock, sub, serif=False):
+    """HomeView.drawClockFace 와 같은 자리 — 얇은 원, 눈금, 시침·분침, 중심점, 아래 날짜."""
+    import math
+    cx = W / 2
+    r = face / 2
+    hair = max(1.0, r * 0.010)
+    # 바깥 원
+    d.ellipse([cx - r + hair / 2, cy - r + hair / 2, cx + r - hair / 2, cy + r - hair / 2],
+              outline=FG, width=int(round(hair)))
+    # 12시간 눈금 — 12·3·6·9 는 길고 굵게
+    for h in range(12):
+        a = math.radians(h * 30 - 90)
+        major = h % 3 == 0
+        inner = r * (0.74 if major else 0.85)
+        outer = r * 0.92
+        w = hair * 2.4 if major else hair
+        d.line([cx + math.cos(a) * inner, cy + math.sin(a) * inner,
+                cx + math.cos(a) * outer, cy + math.sin(a) * outer],
+               fill=FG, width=max(1, int(round(w))))
+    hh, mm = [int(v) for v in clock.split(":")]
+    ha = math.radians(((hh % 12) + mm / 60.0) * 30 - 90)
+    ma = math.radians(mm * 6.0 - 90)
+    # 시침 — 굵고 짧게
+    d.line([cx, cy, cx + math.cos(ha) * r * 0.46, cy + math.sin(ha) * r * 0.46],
+           fill=FG, width=max(2, int(round(r * 0.042))))
+    # 분침 — 가늘고 길게
+    d.line([cx, cy, cx + math.cos(ma) * r * 0.76, cy + math.sin(ma) * r * 0.76],
+           fill=FG, width=max(1, int(round(r * 0.018))))
+    # 중심점
+    dot = max(1.8, r * 0.026)
+    d.ellipse([cx - dot, cy - dot, cx + dot, cy + dot], fill=FG)
+    # 원 아래 작은 회색 날짜
+    size_sp = max(11, min(15, r * 0.12 / DENSITY))
+    text(d, (cx, cy + r + dp(6)), sub, size_sp, MID, anchor="ma", serif=serif)
+
+
+def home(path, todos, clock="화 12:00", serif=False, big=None):
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
     pad = dp(18)
@@ -77,6 +113,15 @@ def home(path, todos, clock="화 12:00", serif=False):
         for gx in (-1, 0, 1):
             d.ellipse([cx + gx * pitch - rad, cy + gy * pitch - rad,
                        cx + gx * pitch + rad, cy + gy * pitch + rad], fill=FG)
+
+    if big is not None:
+        # layout.rs 와 같은 자리 — 지름 170dp × 배율, 아래 시계줄을 덮지 않게 위로 자란다
+        scale, sub = big
+        face = min(170 * DENSITY * scale, W - pad * 2)
+        lowest = H * 0.63 - 25 * DENSITY
+        cy = max(min(H * 0.40 + 85 * DENSITY, lowest - face / 2), face / 2)
+        big_clock(d, face, cy, clock.split(" ")[-1], sub, serif=serif)
+
     img.save(path)
     print("wrote", path)
 
@@ -155,6 +200,11 @@ def main():
     os.makedirs("docs", exist_ok=True)
     home("docs/preview-home.png", ["회의", "보안", "온도", "현관", "실적", "약속"])
     home("docs/preview-home-serif.png", ["회의", "보안", "온도", "현관", "실적", "약속"], serif=True)
+    # v1.0.4 — 원형 아날로그 시계와 두 손가락 크기 조절
+    home("docs/preview-clock-v104.png", ["회의", "보안", "온도", "현관"], clock="수 11:46",
+         big=(1.0, "12월 16일 수요일"))
+    home("docs/preview-clock-large.png", ["회의", "보안", "온도", "현관"], clock="수 11:46",
+         big=(1.8, "12월 16일 수요일"))
     dialer("docs/preview-dialer.png")
     recent("docs/preview-recent.png", [
         ("수신", "엄마", "오후 2:32"),

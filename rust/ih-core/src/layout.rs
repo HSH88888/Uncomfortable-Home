@@ -264,19 +264,25 @@ pub fn home(doc: &Doc, d: Dims, clock: &str, date: &str) -> Vec<Elem> {
     apps.kind = Kind::Dots;
     out.push(apps);
 
-    // ── 위쪽 큰 시계 (켜져 있을 때만) ────────────────────
+    // ── 위쪽 원형 시계 (켜져 있을 때만) ──────────────────
+    // scale 1.0 에서 지름 170dp — 두 손가락으로 0.4~2.5배. 화면 폭보다 커지지는 않는다.
     if doc.big_clock {
-        let big_h = 170.0 * density;
-        let y = screen_h * 0.40;
+        let face = (170.0 * density * doc.big_clock_scale).min(line_w);
+        // 예전 큰 숫자가 놓였던 자리의 한가운데 — 키울수록 이 중심에서 자란다.
+        let cy = screen_h * 0.40 + 85.0 * density;
+        // 원 아래 날짜(25dp)까지는 아래 시계줄 위에 두어, 커져도 `화 11:46` 을 덮지 않는다.
+        let lowest = y1 - 25.0 * density;
+        let y = (cy - face / 2.0).min(lowest - face).max(0.0);
+        let x = pad + (line_w - face) / 2.0;
         let mut e = Elem::text(
             "bigclock",
-            pad,
+            x,
             y,
-            line_w,
-            big_h,
-            y + big_h * 0.55,
+            face,
+            face,
+            y + face * 0.5,
             Align::Center,
-            76.0 * sp,
+            face,
         )
         .with_text(time_part(clock));
         e.kind = Kind::BigClock;
@@ -439,11 +445,51 @@ mod tests {
         assert_eq!(big.text, "16:42");
         assert_eq!(big.sub, "12월 15일 화요일");
         assert_eq!(big.align, Align::Center);
-        assert!((big.size - 76.0 * 2.75).abs() < 0.01);
+        // 1.0 배 에서는 지름 170dp — 정사각형 자리에 그린다.
+        assert!((big.size - 170.0 * 2.75).abs() < 0.01, "size: {}", big.size);
+        assert!((big.w - big.size).abs() < 0.01);
+        assert!((big.h - big.size).abs() < 0.01);
+        assert!((big.y - (2340.0 * 0.40)).abs() < 0.01, "y: {}", big.y);
         // 큰 시계도 끌어 옮길 수 있다
         doc.place("bigclock", 0.05, 0.5);
         let els2 = home(&doc, dims(), "화 16:42", "");
         assert!((find(&els2, "bigclock").y - 1170.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn big_clock_scale_sets_its_size() {
+        // v1.0.4 — 두 손가락으로 시계를 키우고 줄인다. 배율은 자리와 함께 저장된다.
+        let mut doc = two_todos();
+        doc.toggle_big_clock();
+        let one = home(&doc, dims(), "화 16:42", "");
+        let base = find(&one, "bigclock").size;
+        let base_cy = find(&one, "bigclock").y + base / 2.0;
+
+        doc.set_big_clock_scale(1.5);
+        let bigger = home(&doc, dims(), "화 16:42", "");
+        let b = find(&bigger, "bigclock");
+        assert!((b.size - base * 1.5).abs() < 0.01, "size: {}", b.size);
+        assert!((b.w - b.size).abs() < 0.01 && (b.h - b.size).abs() < 0.01);
+        assert!((b.x + b.size / 2.0 - 540.0).abs() < 0.01, "가로 한가운데");
+        // 커지면 아래 시계줄(`화 16:42`)을 덮지 않도록 위로 자란다.
+        assert!(b.y + b.size <= 2340.0 * 0.63 - 25.0 * 2.75 + 0.01, "y: {}", b.y);
+        assert!(b.y < find(&one, "bigclock").y, "1.0 보다 위로");
+
+        // 가장 크게 해도 화면 폭(여백 뺀 선 길이)을 넘지 않는다.
+        doc.set_big_clock_scale(2.5);
+        let huge = home(&doc, dims(), "화 16:42", "");
+        let h = find(&huge, "bigclock");
+        let line_w = 1080.0 - 18.0 * 2.75 * 2.0;
+        assert!((h.w - line_w).abs() < 0.01, "w: {}", h.w);
+        assert!(h.x >= 18.0 * 2.75 - 0.01 && h.x + h.w <= 1080.0 - 18.0 * 2.75 + 0.01);
+
+        // 가장 작게 — 지름 68dp.
+        doc.set_big_clock_scale(0.4);
+        let tiny = home(&doc, dims(), "화 16:42", "");
+        assert!((find(&tiny, "bigclock").size - 170.0 * 2.75 * 0.4).abs() < 0.01);
+        // 작을 때는 예전 자리(한가운데 0.40h + 85dp)를 그대로 지킨다.
+        let t = find(&tiny, "bigclock");
+        assert!((t.y + t.size / 2.0 - base_cy).abs() < 0.01, "cy: {}", t.y);
     }
 
     #[test]

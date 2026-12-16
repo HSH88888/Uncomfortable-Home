@@ -1,5 +1,69 @@
 # 버전
 
+## v1.0.4 — 2026-12-16 (versionCode 5)
+
+**모든 앱 — 앱 이름을 꾹 눌러 제거 + 원형 아날로그 시계와 두 손가락 크기 조절.**
+
+| 항목 | 값 |
+| --- | --- |
+| APK | `InconvenientHome-v1.0.4.apk` (1,578,562 B = 1541.6 KB), SHA-256 `dfe947d9010a495c…65b8dc14d35` |
+| 패키지 | `com.hsh.inconvenienthome` |
+| minSdk / targetSdk | 30 / 34 |
+| 새 권한 | `android.permission.REQUEST_DELETE_PACKAGES` |
+| 서명 | `app/inconvenienthome.jks`, alias `ihome`, PKCS12, 인증서 SHA-256 `d215ee45…acdeea5e` — v1.0.0~v1.0.3 과 같은 키라 덮어 설치된다 |
+| 서명 방식 | APK Signature Scheme v3 (`apksigner verify` 통과) |
+| Rust 테스트 | 71 통과 (`cargo test --offline -p ih-core`) |
+| JVM 테스트 | 100 통과 (PC JVM 에서 `.so` 를 불러 명령 확인) |
+| 크기 구성 | 글꼴 다섯 벌 1,268KB(압축) · libihcore.so 206KB(압축) · classes.dex 48KB |
+
+### 1. 모든 앱 — 꾹 눌러 제거
+
+- `AndroidManifest.xml` 에 `REQUEST_DELETE_PACKAGES` 추가.
+- `AllAppsActivity` 에서 문단 속 앱 이름(`ClickableSpan`)을 **길게 누르면**(`LongPressLinks`,
+  `ViewConfiguration.getLongPressTimeout()`) 그 자리의 스팬을 찾아 검은 창
+  `[열기 · 앱 정보 · 제거]` 를 띄운다(`Dlg.actions`, 창 아래 작은 회색 글씨로 패키지 이름).
+  - `열기` → 기존 `launch(label)`
+  - `앱 정보` → `Settings.ACTION_APPLICATION_DETAILS_SETTINGS` + `package:<pkg>`
+  - `제거` → `Intent.ACTION_DELETE` + `package:<pkg>` (시스템 제거 창)
+- **중복 실행 방지** — 꾹 눌러 창이 뜬 터치의 `ACTION_UP` 은 `LongPressLinks` 가 삼켜
+  `ClickableSpan.onClick` 이 다시 불리지 않는다. `ACTION_CANCEL`(창이 포커스를 가져갈 때) 도 같다.
+  손가락이 슬롭(2배) 이상 움직이면 롱프레스는 취소되어 스크롤과 섞이지 않는다.
+- 글자 위가 아닌 곳(바로 옆 빈 칸)에서는 창이 뜨지 않는다 — `layout.getPrimaryHorizontal()` 로
+  스팬의 가로 범위를 확인한다.
+- 제거할 수 없는 앱(시스템 앱·관리자 차단)이면 `이 앱은 제거할 수 없습니다.` 안내.
+- 화면으로 돌아올 때마다(`onResume`) 목록을 다시 만들어 지운 앱이 사라진다.
+
+### 2. 원형 아날로그 시계
+
+- `bigclock` 요소를 큰 숫자 대신 **검은 바탕의 얇은 흰 원**으로 그린다(`HomeView.drawClockFace`):
+  반지름의 1% 두께 원 테두리, 12시간 눈금(12·3·6·9 는 길이 0.74r·두께 2.4배), 시침(0.46r, 두껍게),
+  분침(0.76r, 가늘게), 중심점, 원 아래 작은 회색 날짜(`e.sub`).
+- 자리는 엔진이 주는 정사각형(`size` = 지름 px)을 그대로 쓴다.
+
+### 3. 두 손가락으로 크기 조절
+
+- `Doc.big_clock_scale: f32` (기본 1.0, `0.4`~`2.5` clamp) — `store.rs`
+  `set_big_clock_scale()`, 문서에는 `S bigscale=1.5000`(1.0 이면 적지 않아 예전 문서와 같은 글자).
+- 엔진 명령 `home.scaleClock <배율>` → 자른 값 `"1.5000"`, `home.clockScale` → 지금 값.
+  `layout.rs` 의 `bigclock` `w`·`h`·`size` 가 `170dp × 배율`(화면 폭이 상한).
+- `reset_layout` 은 자리와 함께 배율도 1.0 으로 되돌린다(큰 시계 켜짐 상태는 유지).
+- `HomeView`: `ScaleGestureDetector` — 시계가 켜져 있을 때만 시작. 핀치 중에는 엔진에만 값을 넣고
+  `refresh()` 로 실시간으로 다시 그리며, `onScaleEnd` 에서 `host.onScaleBigClock(scale)` →
+  `Store.scaleClock()` 이 문서를 저장한다. 핀치 중·직후(마지막 손가락이 떨어질 때까지)에는
+  한 손가락 끌기·탭이 동작하지 않는다(`pinching`·`blocked`).
+- 키울수록 위로 자란다 — 원 아래 날짜 25dp 까지 `line1` 위에 두어 `화 16:42` 줄을 덮지 않는다.
+
+### 테스트
+
+- Rust: `big_clock_scale_roundtrip_and_clamp`, `reset_layout_restores_default_clock_size`,
+  `big_clock_scale_sets_its_size`, `home_big_clock_scale_command` 4개 추가 — 71개.
+- JVM: `home.scaleClock` 1.5배·2.5/0.4 clamp·`S bigscale` 저장·복원·`Core.clockScale`/`setClockScale`
+  ·reset 1.0, 13개 추가 — 100개.
+
+### 남은 것
+
+- 실기기(갤럭시 S25)에서 두 손가락 핀치와 앱 제거 창을 직접 확인 — 이 환경에는 에뮬레이터가 없다
+
 ## v1.0.3 — 2026-12-16 (versionCode 4)
 
 **1dp 선도 꾹 눌러 끌어 옮길 수 있다 — 선 자유 이동.**

@@ -196,6 +196,12 @@ pub fn call(cmd: &str) -> String {
                 "0".to_string()
             }
         }),
+        // home.scaleClock\n<scale> — 원형 시계의 크기 배율(0.4~2.5). 자른 뒤의 값을 돌려준다.
+        "home.scaleClock" => with_state(|st| {
+            let s = st.doc.set_big_clock_scale(float_of(arg(0)).unwrap_or(1.0));
+            format!("{:.4}", s)
+        }),
+        "home.clockScale" => with_state(|st| format!("{:.4}", st.doc.big_clock_scale)),
 
         // ── 시계와 달력 ───────────────────────────────────
         "clock" => {
@@ -608,6 +614,40 @@ mod tests {
         call("home.toggleBigClock");
         let blob = call("dump");
         assert!(blob.contains("S\tbigclock=1"), "{}", blob);
+    }
+
+    #[test]
+    fn home_big_clock_scale_command() {
+        let _g = guard();
+        reset();
+        call("home.toggleBigClock");
+        assert_eq!(call("home.clockScale"), "1.0000", "처음엔 1.0");
+        assert_eq!(call("home.scaleClock\n1.5000"), "1.5000");
+        assert_eq!(call("home.clockScale"), "1.5000");
+        // 범위를 벗어나면 자른 값을 돌려준다.
+        assert_eq!(call("home.scaleClock\n5"), "2.5000");
+        assert_eq!(call("home.scaleClock\n0.1"), "0.4000");
+        assert_eq!(call("home.scaleClock\n넓게"), "1.0000", "숫자가 아니면 1.0");
+
+        call("home.scaleClock\n1.5000");
+        let out = call("home.layout\n1080\n2340\n2.75\n2.75\n1797303885000\n540");
+        let big = elem_line(&out, "bigclock");
+        assert!((field(&big, 4).parse::<f32>().unwrap() - (170.0 * 1.5 * 2.75) / 1080.0).abs() < 0.001,
+                "{}", big);
+        assert!((field(&big, 8).parse::<f32>().unwrap() - 170.0 * 2.75 * 1.5).abs() < 0.01,
+                "{}", big);
+
+        // 저장했다 다시 읽어도 크기가 남는다.
+        let blob = call("dump");
+        assert!(blob.contains("S\tbigscale=1.5000"), "{}", blob);
+        let again = call(&format!("load\n{}", blob));
+        assert!(again.contains("S\tbigscale=1.5000"), "{}", again);
+        assert_eq!(call("home.clockScale"), "1.5000");
+
+        // 배치를 되돌리면 크기도 1.0 으로 돌아간다.
+        let reset_blob = call("home.resetLayout");
+        assert!(!reset_blob.contains("bigscale"), "{}", reset_blob);
+        assert_eq!(call("home.clockScale"), "1.0000");
     }
 
     #[test]

@@ -9,12 +9,17 @@
 //! P	clock	0.5000	0.6900
 //! S	font=gothic
 //! S	bigclock=1
+//! S	bigscale=1.2500
 //! ```
 //!
 //! `P` 는 사용자가 손으로 끌어 옮긴 홈 요소의 자리다 — 화면 크기와 무관한
 //! 정규화 좌표(0~1)로 적어 기기를 바꿔도 같은 비율에 놓인다.
 
 pub const MAX_LEN: usize = 60;
+
+/// 위쪽 원형 시계를 손으로 키우고 줄일 수 있는 범위 — 0.4배 ~ 2.5배.
+pub const MIN_CLOCK_SCALE: f32 = 0.4;
+pub const MAX_CLOCK_SCALE: f32 = 2.5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -105,6 +110,8 @@ pub struct Doc {
     pub font: Font,
     pub places: Vec<Place>,
     pub big_clock: bool,
+    /// 원형 시계의 크기 배율 — 1.0 이 기본, 0.4~2.5 사이.
+    pub big_clock_scale: f32,
 }
 
 impl Default for Doc {
@@ -169,6 +176,7 @@ impl Doc {
             font: Font::Gothic,
             places: Vec::new(),
             big_clock: false,
+            big_clock_scale: 1.0,
         }
     }
 
@@ -200,6 +208,10 @@ impl Doc {
         s.push_str(self.font.name());
         if self.big_clock {
             s.push_str("\nS\tbigclock=1");
+        }
+        // 기본 크기(1.0)는 적지 않는다 — 예전 문서와 글자가 똑같이 남는다.
+        if (self.big_clock_scale - 1.0).abs() > 0.0001 {
+            s.push_str(&format!("\nS\tbigscale={:.4}", self.big_clock_scale));
         }
         s
     }
@@ -267,6 +279,12 @@ impl Doc {
                         self.font = Font::parse(v);
                     } else if let Some(v) = kv.strip_prefix("bigclock=") {
                         self.big_clock = v.trim() == "1" || v.trim() == "true";
+                    } else if let Some(v) = kv.strip_prefix("bigscale=") {
+                        if let Ok(v) = v.trim().parse::<f32>() {
+                            if v.is_finite() {
+                                self.big_clock_scale = v.clamp(MIN_CLOCK_SCALE, MAX_CLOCK_SCALE);
+                            }
+                        }
                     }
                 }
             }
@@ -396,14 +414,26 @@ impl Doc {
     }
 
     /// 손으로 옮긴 자리를 모두 지우고 처음 배치로 돌린다.
+    /// 원형 시계의 크기도 기본값(1.0)으로 돌아간다 — 자리와 크기는 한 가지 "배치"다.
     pub fn reset_layout(&mut self) {
         self.places.clear();
+        self.big_clock_scale = 1.0;
     }
 
     /// 위쪽 큰 시계를 켜고 끈다. 켜져 있으면 true.
     pub fn toggle_big_clock(&mut self) -> bool {
         self.big_clock = !self.big_clock;
         self.big_clock
+    }
+
+    /// 원형 시계의 크기 배율을 정한다 — 0.4~2.5 로 자르고, 실제로 저장된 값을 돌려준다.
+    pub fn set_big_clock_scale(&mut self, scale: f32) -> f32 {
+        self.big_clock_scale = if scale.is_finite() {
+            scale.clamp(MIN_CLOCK_SCALE, MAX_CLOCK_SCALE)
+        } else {
+            1.0
+        };
+        self.big_clock_scale
     }
 
     // ── 달력 메모 ────────────────────────────────────────
@@ -521,6 +551,44 @@ mod tests {
         assert_eq!(d.font, Font::Serif);
         assert!(d.places.is_empty());
         assert!(!d.big_clock);
+        assert_eq!(d.big_clock_scale, 1.0, "크기를 안 적은 예전 문서는 1.0");
         assert_eq!(d.dump(), "v1\nT\t회의\nS\tfont=serif");
+    }
+
+    #[test]
+    fn big_clock_scale_roundtrip_and_clamp() {
+        let mut d = Doc::new();
+        assert_eq!(d.big_clock_scale, 1.0, "처음엔 1.0");
+        assert_eq!(d.set_big_clock_scale(1.6), 1.6);
+        assert_eq!(d.set_big_clock_scale(0.1), MIN_CLOCK_SCALE, "너무 작으면 0.4");
+        assert_eq!(d.set_big_clock_scale(9.0), MAX_CLOCK_SCALE, "너무 크면 2.5");
+        assert_eq!(d.set_big_clock_scale(f32::NAN), 1.0, "숫자가 아니면 1.0");
+
+        d.set_big_clock_scale(1.75);
+        d.toggle_big_clock();
+        let blob = d.dump();
+        assert!(blob.contains("S\tbigscale=1.7500"), "{}", blob);
+        let again = Doc::parse(&blob);
+        assert!((again.big_clock_scale - 1.75).abs() < 0.0001);
+        assert!(again.big_clock);
+        assert_eq!(again.dump(), blob, "한 번 더 저장해도 같은 글자");
+
+        // 예전 문서에 끼어든 이상한 값도 읽는다 — 범위를 벗어나면 자른다.
+        assert_eq!(Doc::parse("v1\nS\tbigscale=7").big_clock_scale, MAX_CLOCK_SCALE);
+        assert_eq!(Doc::parse("v1\nS\tbigscale=넓게").big_clock_scale, 1.0);
+        assert_eq!(Doc::parse("v1\nS\tbigclock=1\nS\tbigscale=0.2500").big_clock_scale, MIN_CLOCK_SCALE);
+    }
+
+    #[test]
+    fn reset_layout_restores_default_clock_size() {
+        let mut d = Doc::new();
+        d.place("bigclock", 0.2, 0.3);
+        d.set_big_clock_scale(2.0);
+        d.toggle_big_clock();
+        d.reset_layout();
+        assert_eq!(d.placed("bigclock"), None);
+        assert_eq!(d.big_clock_scale, 1.0, "배치를 되돌리면 크기도 기본값");
+        assert!(d.big_clock, "켜 둔 시계는 그대로다");
+        assert!(!d.dump().contains("bigscale"), "{}", d.dump());
     }
 }

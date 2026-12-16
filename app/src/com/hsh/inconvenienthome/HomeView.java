@@ -8,6 +8,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewConfiguration;
 
@@ -62,6 +63,9 @@ public class HomeView extends View {
 
         /** 요소를 새 자리(정규화 좌표)로 옮겼다. */
         void onMove(String id, float x, float y);
+
+        /** 두 손가락으로 시계 크기를 바꿔 손을 뗐다 — 이 배율을 기억한다. */
+        void onScaleBigClock(float scale);
     }
 
     /** 엔진이 정한 요소 하나 — 자리(정규화)와 글자. */
@@ -96,13 +100,64 @@ public class HomeView extends View {
     private final int longPressMs;
     private final float slop;
 
+    // ── 시계 크기(두 손가락) ──────────────────────────────
+    /** 엔진이 받아 주는 시계 배율의 범위 — store.rs 의 것과 같다. */
+    private static final float CLOCK_MIN = 0.4f;
+    private static final float CLOCK_MAX = 2.5f;
+
+    private final ScaleGestureDetector scaleDetector;
+    private boolean pinching;
+    /** 핀치가 끝난 뒤 마지막 손가락을 뗄 때까지 탭·끌기를 막는다. */
+    private boolean blocked;
+    private float pinchStart = 1f;
+    private float pinchAcc = 1f;
+    private float pinchScale = 1f;
+
     public HomeView(Context c, Host host) {
         super(c);
         this.host = host;
         setBackgroundColor(Ui.BG);
         longPressMs = ViewConfiguration.getLongPressTimeout();
         slop = dp(12);
+        scaleDetector = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScaleBegin(ScaleGestureDetector d) {
+                if (bigClock() == null) return false; // 시계가 없으면 키울 것도 없다
+                pinchStart = Core.clockScale();
+                pinchAcc = 1f;
+                pinchScale = pinchStart;
+                pinching = true;
+                return true;
+            }
+
+            @Override
+            public boolean onScale(ScaleGestureDetector d) {
+                pinchAcc *= d.getScaleFactor();
+                float s = clamp(pinchStart * pinchAcc, CLOCK_MIN, CLOCK_MAX);
+                if (Math.abs(s - pinchScale) < 0.002f) return true;
+                pinchScale = s;
+                // 엔진 안에서만 바꿔 바로 그린다 — 손을 떼야 기억에 남는다.
+                Core.setClockScale(pinchScale);
+                refresh();
+                return true;
+            }
+
+            @Override
+            public void onScaleEnd(ScaleGestureDetector d) {
+                pinching = false;
+                blocked = true;
+                host.onScaleBigClock(pinchScale);
+            }
+        });
         refresh();
+    }
+
+    /** 지금 화면에 있는 원형 시계 요소 — 꺼져 있으면 null. */
+    private Elem bigClock() {
+        for (Elem e : elems) {
+            if ("bigclock".equals(e.id)) return e;
+        }
+        return null;
     }
 
     private float dp(float v) {
@@ -214,15 +269,7 @@ public class HomeView extends View {
         }
 
         if ("bigclock".equals(e.kind)) {
-            tp.setTextAlign(Paint.Align.CENTER);
-            tp.setColor(Ui.FG);
-            tp.setTextSize(e.size);
-            cv.drawText(e.text, x + ew / 2f, by, tp);
-            if (!e.sub.isEmpty()) {
-                tp.setTextSize(e.size * 0.22f);
-                tp.setColor(Ui.MID);
-                cv.drawText(e.sub, x + ew / 2f, by + e.size * 0.45f, tp);
-            }
+            drawClockFace(cv, e, x, y, ew, eh);
             return;
         }
 
@@ -235,11 +282,98 @@ public class HomeView extends View {
         cv.drawText(cut, 0, cut.length(), tx, by, tp);
     }
 
+    /**
+     * 검은 바탕에 얇은 흰 원 — 12시간 눈금(12·3·6·9 는 길고 굵게), 시침·분침, 중심점.
+     * 원 아래에 작은 회색 날짜.
+     *
+     * <p>자리는 엔진이 정해 준 정사각형({@code e.size} = 지름)을 그대로 쓴다.
+     * 두 손가락으로 키우면 이 사각형이 커지고, 원도 그 안에서 함께 커진다.
+     */
+    private void drawClockFace(Canvas cv, Elem e, float x, float y, float ew, float eh) {
+        float cx = x + ew / 2f;
+        float cy = y + eh / 2f;
+        float r = Math.min(ew, eh) / 2f;
+        float hair = Math.max(1f, r * 0.010f);
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(Ui.FG);
+        // 바깥 원 — 1dp 남짓의 얇은 선
+        p.setStrokeWidth(hair);
+        cv.drawCircle(cx, cy, r - hair / 2f, p);
+
+        // 12시간 눈금
+        for (int h = 0; h < 12; h++) {
+            double a = Math.toRadians(h * 30.0 - 90.0);
+            boolean major = h % 3 == 0; // 12 · 3 · 6 · 9
+            float inner = r * (major ? 0.74f : 0.85f);
+            float outer = r * 0.92f;
+            p.setStrokeWidth(major ? hair * 2.4f : hair);
+            cv.drawLine(cx + (float) Math.cos(a) * inner, cy + (float) Math.sin(a) * inner,
+                    cx + (float) Math.cos(a) * outer, cy + (float) Math.sin(a) * outer, p);
+        }
+
+        int hour = 0;
+        int minute = 0;
+        try {
+            String[] hm = e.text.split(":");
+            hour = Integer.parseInt(hm[0].trim()) % 12;
+            minute = Integer.parseInt(hm[1].trim());
+        } catch (Throwable ignored) {
+        }
+        double hourAng = Math.toRadians((hour + minute / 60.0) * 30.0 - 90.0);
+        double minAng = Math.toRadians(minute * 6.0 - 90.0);
+
+        p.setColor(Ui.FG);
+        // 시침 — 굵고 짧게
+        p.setStrokeWidth(Math.max(2f, r * 0.042f));
+        cv.drawLine(cx, cy,
+                cx + (float) Math.cos(hourAng) * r * 0.46f,
+                cy + (float) Math.sin(hourAng) * r * 0.46f, p);
+        // 분침 — 가늘고 길게
+        p.setStrokeWidth(Math.max(1.2f, r * 0.018f));
+        cv.drawLine(cx, cy,
+                cx + (float) Math.cos(minAng) * r * 0.76f,
+                cy + (float) Math.sin(minAng) * r * 0.76f, p);
+        // 중심점
+        p.setStyle(Paint.Style.FILL);
+        cv.drawCircle(cx, cy, Math.max(1.8f, r * 0.026f), p);
+
+        // 원 아래 — 작은 회색 날짜
+        if (!e.sub.isEmpty()) {
+            tp.setTypeface(tf);
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setColor(Ui.MID);
+            tp.setTextSize(Math.max(dp(11), Math.min(dp(15), r * 0.12f)));
+            cv.drawText(e.sub, cx, y + eh + dp(6) - tp.ascent(), tp);
+        }
+    }
+
     // ── 손가락 ───────────────────────────────────────────
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         syncFont();
-        switch (e.getActionMasked()) {
+        // 두 손가락 핀치를 먼저 본다 — 시계가 켜져 있을 때만 시작된다.
+        scaleDetector.onTouchEvent(e);
+        int action = e.getActionMasked();
+        if (pinching) {
+            // 크기를 바꾸는 중 — 한 손가락 끌기나 탭은 하지 않는다.
+            clearDrag();
+            if (action == MotionEvent.ACTION_CANCEL) {
+                pinching = false;
+                blocked = true;
+            }
+            return true;
+        }
+        if (blocked) {
+            // 핀치가 끝난 뒤 마지막 손가락이 떨어질 때까지 아무것도 하지 않는다.
+            clearDrag();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                blocked = false;
+            }
+            return true;
+        }
+        switch (action) {
             case MotionEvent.ACTION_DOWN: {
                 downX = e.getX();
                 downY = e.getY();
@@ -249,6 +383,12 @@ public class HomeView extends View {
                 dragElem = null;
                 dragDx = 0f;
                 dragDy = 0f;
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                // 두 번째 손가락 — 핀치가 아니어도 이번 터치는 탭·끌기로 보지 않는다.
+                blocked = true;
+                clearDrag();
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
@@ -365,8 +505,8 @@ public class HomeView extends View {
         float t = e.y * h;
         float r = l + e.w * w;
         float b = t + e.h * h;
-        if ("clock".equals(e.id) || "bigclock".equals(e.id)) {
-            // 시계는 글자 폭만큼만 잡는다 — 옆 여백을 눌러도 시계가 켜지지 않게.
+        if ("clock".equals(e.id)) {
+            // 작은 시계는 글자 폭만큼만 잡는다 — 옆 여백을 눌러도 시계가 켜지지 않게.
             tp.setTypeface(tf);
             tp.setTextSize(e.size);
             float tw = tp.measureText(e.text) + dp(24);
@@ -374,6 +514,7 @@ public class HomeView extends View {
             l = c - tw / 2f;
             r = c + tw / 2f;
         }
+        // 원형 시계(bigclock)는 엔진이 준 정사각형 그대로 — 원을 감싸는 자리다.
         float minH = dp(36);
         if (b - t < minH) {
             float c = (t + b) / 2f;

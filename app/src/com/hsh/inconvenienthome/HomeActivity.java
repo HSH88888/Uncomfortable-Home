@@ -213,4 +213,10 @@ public class HomeActivity extends Activity implements HomeView.Host {
         Store.move(this, id, x, y);
         if (view != null) view.refresh();
     }
+
+    @Override
+    public void onScaleBigClock(float scale) {
+        Store.scaleClock(this, scale);
+        if (view != null) view.refresh();
+    }
 }

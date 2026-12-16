@@ -89,6 +89,12 @@ public final class Store {
         return "1".equals(r);
     }
 
+    /** 원형 시계의 크기 배율을 기억한다 — 핀치를 놓을 때 한 번 부른다. */
+    public static void scaleClock(Context c, float scale) {
+        Core.setClockScale(scale);
+        save(c);
+    }
+
     private static String f(float v) {
         return String.format(java.util.Locale.US, "%.4f", v);
     }

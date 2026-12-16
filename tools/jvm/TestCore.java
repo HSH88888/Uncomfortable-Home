@@ -181,6 +181,33 @@ public final class TestCore {
         check(field(big, 11).contains("12월 15일"), "큰 시계 날짜: " + field(big, 11));
         eq(Core.call("home.toggleBigClock"), "0", "큰 시계 끄기");
 
+        // 원형 시계의 크기 — 두 손가락 배율 (v1.0.4)
+        Core.call("home.toggleBigClock");
+        eq(Core.call("home.clockScale"), "1.0000", "시계 크기는 처음엔 1.0");
+        String[] homeS1 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        float face = Float.parseFloat(field(row(homeS1, "bigclock"), 8));
+        check(Math.abs(face - 170f * 2.75f) < 0.01f, "1.0 배 지름 170dp = " + face);
+        check(Math.abs(Float.parseFloat(field(row(homeS1, "bigclock"), 5)) * 2340f - face) < 0.5f,
+                "시계 자리는 정사각형");
+        eq(Core.call("home.scaleClock\n1.5000"), "1.5000", "시계 키우기");
+        String[] homeS2 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
+        String big2 = row(homeS2, "bigclock");
+        check(Math.abs(Float.parseFloat(field(big2, 8)) - face * 1.5f) < 0.01f, "1.5 배로 커진다");
+        check(Math.abs(Float.parseFloat(field(big2, 4)) - face * 1.5f / 1080f) < 0.001f,
+                "가로 크기도 같이 커진다");
+        eq(Core.call("home.scaleClock\n9"), "2.5000", "너무 크면 2.5 로 자른다");
+        eq(Core.call("home.scaleClock\n0.05"), "0.4000", "너무 작으면 0.4 로 자른다");
+        Core.call("home.scaleClock\n1.5000");
+        String blobS = Core.dump();
+        check(blobS.contains("S\tbigscale=1.5000"), "크기가 문서에 남는다 — " + blobS);
+        Core.load(blobS);
+        eq(Core.call("home.clockScale"), "1.5000", "저장했다 읽어도 1.5");
+        check(Math.abs(Core.clockScale() - 1.5f) < 0.0001f, "Core.clockScale() 로 읽힌다");
+        check(Math.abs(Core.setClockScale(2.0f) - 2.0f) < 0.0001f, "Core.setClockScale() 로 바꾼다");
+        Core.call("home.resetLayout");
+        eq(Core.call("home.clockScale"), "1.0000", "배치를 되돌리면 크기도 1.0");
+        Core.call("home.toggleBigClock");
+
         // 기본 배치로 되돌리기
         Core.call("home.resetLayout");
         String[] home5 = Core.homeLayout(1080, 2340, 2.75f, 2.75f, 1797303885000L, 540);
