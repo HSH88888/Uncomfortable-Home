@@ -38,6 +38,11 @@ import java.util.ArrayList;
  * <p>v1.0.5 — 원형 시계({@code bigclock})는 <b>보이는 원 안쪽</b>만 터치로 잡고
  * ({@link Cover}), 그 원에 가려 눌리지 않는 요소는 회색({@link Ui#BLOCKED})으로 그린다.
  * 시계를 치우거나 끄면 곧바로 제 색으로 돌아온다.
+ *
+ * <p>v1.0.6 — ① 가려짐을 요소의 칸이 아니라 <b>실제 보이는 글자·아이콘 영역</b>으로 판정한다
+ * ({@link #glyphRect} ↔ {@link Cover#overlapsRect}) — 회색과 터치 차단이 1:1 로 맞는다.
+ * ② 제자리 꾹 누르기가 손가락 흔들림 때문에 끌기로 넘어가지 않도록 슬롭을 {@code 12dp} 로 넓혔다.
+ * ③ 할 일을 끌고 있을 때만 화면 아래에 {@code 휴지통} 이 나타나, 그 위에 놓으면 그 할 일을 지운다.
  */
 public class HomeView extends View {
 
@@ -68,6 +73,9 @@ public class HomeView extends View {
         /** 요소를 새 자리(정규화 좌표)로 옮겼다. */
         void onMove(String id, float x, float y);
 
+        /** 할 일을 끌어다 휴지통에 놓았다 — 그 할 일을 지운다. */
+        void onDeleteTodo(int index);
+
         /** 두 손가락으로 시계 크기를 바꿔 손을 뗐다 — 이 배율을 기억한다. */
         void onScaleBigClock(float scale);
     }
@@ -91,6 +99,10 @@ public class HomeView extends View {
     private final float[] box = new float[4];
     /** 원형 시계의 원 — [중심 x, 중심 y, 반지름] px. */
     private final float[] circle = new float[3];
+    /** 지금 재는 요소의 실제 보이는 글자·아이콘 영역 — [왼쪽, 위, 오른쪽, 아래] px. */
+    private final float[] glyph = new float[4];
+    /** 휴지통의 지금 자리 — [왼쪽, 위, 오른쪽, 아래] px. */
+    private final float[] trash = new float[4];
 
     private Typeface tf;
     private String fontId;
@@ -104,7 +116,24 @@ public class HomeView extends View {
     private long downAt;
     private boolean dragging;
     private final int longPressMs;
+    /** 이만큼 움직여야 끌기로 본다 — 제자리 꾹 누르기는 이 안쪽 흔들림을 끌기로 보지 않는다. */
     private final float slop;
+
+    // ── 휴지통 ───────────────────────────────────────────
+    /** 점 메뉴(⋮⋮⋮) 3×3 의 간격·점 반지름 — 그리기와 가려짐 판정이 같은 값을 쓴다. */
+    private static final float DOTS_PITCH_DP = 6.2f;
+    private static final float DOTS_RAD_DP = 1.6f;
+    /** 휴지통은 화면 아래 8% 띠의 가운데 — 끌고 있는 할 일이 있을 때만 보인다. */
+    private static final float TRASH_H = 0.08f;
+    private static final float TRASH_W = 0.46f;
+    private static final float TRASH_MAX_W_DP = 210f;
+    private static final float TRASH_BOTTOM = 0.98f;
+    /** 지금 휴지통이 보이는가 — 할 일을 끌고 있을 때만. */
+    private boolean trashOn;
+    /** 손가락이 휴지통 위에 있는가 — 있으면 테두리가 굵어지고 "놓으면 삭제". */
+    private boolean trashHot;
+    /** 끌고 있는 할 일 번호 — 휴지통에 놓으면 이 번호를 지운다. 없으면 -1. */
+    private int trashTodo = -1;
 
     // ── 시계 크기(두 손가락) ──────────────────────────────
     /** 엔진이 받아 주는 시계 배율의 범위 — store.rs 의 것과 같다. */
@@ -124,6 +153,8 @@ public class HomeView extends View {
         this.host = host;
         setBackgroundColor(Ui.BG);
         longPressMs = ViewConfiguration.getLongPressTimeout();
+        // v1.0.6 — 12dp. 롱프레스 판정에 쓰던 2dp 는 손가락이 조금만 흔들려도 끌기로 넘어가
+        // "제자리 꾹 누르면 [수정 · 삭제]" 가 자주 빗나갔다.
         slop = dp(12);
         scaleDetector = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
@@ -238,6 +269,7 @@ public class HomeView extends View {
             if (e == dragElem) continue;
             drawElem(cv, e, 0f, 0f, w, h);
         }
+        if (trashOn) drawTrash(cv, w, h);
         if (dragElem != null) {
             // 끌고 있는 요소는 맨 위에 그린다.
             drawElem(cv, dragElem, dragDx, dragDy, w, h);
@@ -250,11 +282,9 @@ public class HomeView extends View {
         float ew = e.w * w;
         float eh = e.h * h;
         float by = e.by * h + offY;
-        // 이 요소의 한가운데(칸의 중심)가 지금 원형 시계의 원 안이면 터치가 시계로 간다 — 회색으로.
-        // 터치 판정도 같은 칸을 보므로, 이 점을 누를 때 반드시 시계가 잡힌다(1:1).
-        int color = coveredByClock(e, x + ew / 2f, y + eh / 2f)
-                ? Ui.BLOCKED
-                : (e.dim ? Ui.DIM : Ui.FG);
+        // 이 요소가 실제로 보이는 글자·아이콘 영역이 지금 원형 시계의 원과 겹치면 터치가 시계로 간다 — 회색으로.
+        // 터치 판정(elemAt)도 같은 셈을 쓰므로, 회색으로 그린 요소는 반드시 눌리지 않고 그 반대도 같다(1:1).
+        int color = coveredByClock(e, offX, offY) ? Ui.BLOCKED : (e.dim ? Ui.DIM : Ui.FG);
 
         if ("line".equals(e.kind)) {
             p.setStyle(Paint.Style.STROKE);
@@ -269,8 +299,8 @@ public class HomeView extends View {
             p.setColor(color);
             float cx = x + ew / 2f;
             float cy = y + eh / 2f;
-            float pitch = dp(6.2f);
-            float rad = Math.max(1.2f, dp(1.6f));
+            float pitch = dp(DOTS_PITCH_DP);
+            float rad = dotsRad();
             for (int gy = -1; gy <= 1; gy++) {
                 for (int gx = -1; gx <= 1; gx++) {
                     cv.drawCircle(cx + gx * pitch, cy + gy * pitch, rad, p);
@@ -408,18 +438,16 @@ public class HomeView extends View {
                 float dist = (float) Math.hypot(dx, dy);
                 long held = e.getEventTime() - downAt;
                 if (!dragging && hit != null && dragElem == null) {
-                    boolean moved = dist > slop;
-                    // 꾹 눌렀다 끌거나, 잠깐 눌러도 크게 움직이면 끌기로 본다.
-                    if ((moved && held >= 180) || (held >= longPressMs && dist > dp(2))) {
-                        dragging = true;
-                        dragElem = hit;
-                        grabDx = downX - dragElem.x * getWidth();
-                        grabDy = downY - dragElem.y * getHeight();
-                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    // 꾹 눌렀다 slop(12dp) 밖으로 끌거나, 잠깐 눌러도 그만큼 크게 움직이면 끌기로 본다.
+                    // v1.0.6 — 롱프레스 뒤에도 2dp 만 움직이면 끌기로 넘어가 제자리 꾹 누르기가
+                    // 빗나가던 것을 slop 하나로 맞췄다. slop 안쪽 흔들림은 끌기가 아니라 꾹 누르기다.
+                    if (dist > slop && held >= 180) {
+                        startDrag();
                     }
                 }
                 if (dragging && dragElem != null) {
                     dragTo(e.getX() - grabDx, e.getY() - grabDy);
+                    updateTrash(e.getX(), e.getY());
                     return true;
                 }
                 return true;
@@ -430,6 +458,15 @@ public class HomeView extends View {
                 float dist = (float) Math.hypot(dx, dy);
                 long held = e.getEventTime() - downAt;
                 if (dragging && dragElem != null) {
+                    if (trashOn && inTrash(e.getX(), e.getY())) {
+                        // 휴지통 위에서 손을 뗐다 — 옮기지 않고 지운다(onMove 는 부르지 않는다).
+                        int idx = trashTodo >= 0 ? trashTodo : todoIndex(dragElem.id);
+                        clearDrag();
+                        if (idx >= 0) {
+                            host.onDeleteTodo(idx);
+                        }
+                        return true;
+                    }
                     float nx = (dragElem.x * getWidth() + dragDx) / getWidth();
                     float ny = (dragElem.y * getHeight() + dragDy) / getHeight();
                     String id = dragElem.id;
@@ -463,6 +500,75 @@ public class HomeView extends View {
         hit = null;
         dragDx = 0f;
         dragDy = 0f;
+        trashTodo = -1;
+        if (trashOn || trashHot) {
+            trashOn = false;
+            trashHot = false;
+            invalidate();
+        }
+    }
+
+    /** 방금 꾹 눌러 잡은 요소로 끌기를 시작한다 — 할 일이면 휴지통을 펼친다. */
+    private void startDrag() {
+        dragging = true;
+        dragElem = hit;
+        grabDx = downX - dragElem.x * getWidth();
+        grabDy = downY - dragElem.y * getHeight();
+        trashTodo = todoIndex(dragElem.id);
+        trashOn = trashTodo >= 0; // 할 일을 끌 때만 휴지통이 보인다
+        trashHot = false;
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        if (trashOn) invalidate();
+    }
+
+    /** 손가락이 휴지통 위로 들어왔는지 — 들어오고 나갈 때만 다시 그린다. */
+    private void updateTrash(float x, float y) {
+        if (!trashOn) return;
+        boolean hot = inTrash(x, y);
+        if (hot != trashHot) {
+            trashHot = hot;
+            invalidate();
+        }
+    }
+
+    /** 휴지통의 지금 자리(px)를 {@link #trash} 에 담는다. */
+    private void trashBox(int w, int h) {
+        float bw = Math.min(w * TRASH_W, dp(TRASH_MAX_W_DP));
+        float bh = h * TRASH_H;
+        float cx = w / 2f;
+        float bottom = h * TRASH_BOTTOM;
+        trash[0] = cx - bw / 2f;
+        trash[1] = bottom - bh;
+        trash[2] = cx + bw / 2f;
+        trash[3] = bottom;
+    }
+
+    /** (x, y) 가 휴지통 박스 안인가. */
+    private boolean inTrash(float x, float y) {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return false;
+        trashBox(w, h);
+        return x >= trash[0] && x <= trash[2] && y >= trash[1] && y <= trash[3];
+    }
+
+    /** 검은 바탕 + 얇은 흰 테두리 + 가운데 흰 글씨. 위에 손가락이 오면 테두리가 굵어지고 "놓으면 삭제". */
+    private void drawTrash(Canvas cv, int w, int h) {
+        trashBox(w, h);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Ui.BG);
+        cv.drawRect(trash[0], trash[1], trash[2], trash[3], p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(Ui.FG);
+        p.setStrokeWidth(Math.max(1f, dp(trashHot ? 2.5f : 1f)));
+        cv.drawRect(trash[0], trash[1], trash[2], trash[3], p);
+        tp.setTypeface(tf);
+        tp.setTextAlign(Paint.Align.CENTER);
+        tp.setColor(Ui.FG);
+        tp.setTextSize(Ui.sp(getContext(), trashHot ? 17f : 16f));
+        String label = trashHot ? "놓으면 삭제" : "휴지통";
+        float cy = (trash[1] + trash[3]) / 2f - (tp.ascent() + tp.descent()) / 2f;
+        cv.drawText(label, (trash[0] + trash[2]) / 2f, cy, tp);
     }
 
     /** 끌고 있는 요소를 손가락 자리로 — 절반까지는 화면 밖으로 나가도 된다. */
@@ -495,6 +601,8 @@ public class HomeView extends View {
         for (int i = elems.size() - 1; i >= 0; i--) {
             Elem e = elems.get(i);
             if ("line".equals(e.kind)) continue; // 선은 2단계에서
+            // 시계에 가려 회색으로 그린 요소는 절대 잡지 않는다 — 회색과 터치 차단이 1:1 (v1.0.6).
+            if (coveredByClock(e, 0f, 0f)) continue;
             if (hitBox(e, w, h, x, y)) return e;
         }
         for (int i = elems.size() - 1; i >= 0; i--) {
@@ -529,24 +637,86 @@ public class HomeView extends View {
     }
 
     /**
-     * 이 요소가 지금 원형 시계에 가려 터치가 시계로 가는가 — 그리는 색이 이 판정을 그대로 씀다.
+     * 이 요소가 지금 원형 시계에 가려 터치가 시계로 가는가 — 그리는 색과 터치 차단이 모두 이 판정을 씀다.
      *
-     * <p>{@code elemAt()} 은 뒤에 그려진 것부터 보고(원형 시계가 맨 끝 = 맨 위), 시계의
-     * 원은 {@link #hitBox} 와 꼭 같은 {@link Cover} 셈으로 잡는다. (cx, cy) 는 그 요소가
-     * 잡히는 칸의 한가운데라, 이 점이 원 안이면 그 자리를 누를 때 반드시 시계가 잡고,
-     * 회색은 그것과 1:1 로 맞는다.
+     * <p>v1.0.6 부터는 요소의 <b>실제 보이는 글자·아이콘 영역</b>({@link #glyphRect})과 시계의
+     * 원({@link Cover#circle})이 조금이라도 겹치면 가려진 것으로 본다. 칸(할 일은 화면 절반 폭)
+     * 한가운데만 보던 v1.0.5 는, 시계가 칸 가운데를 덮고 글자는 왼쪽에 남아 있어도 글자를
+     * 회색으로 만들었다 — 그 자리를 누르면 눌리는데도 회색이었다.
      *
-     * <p>선({@code line})은 1dp 라 색을 바꿔도 보이지 않고, 원형 시계 자신은 가려질 수 없다.
+     * <p>{@code elemAt()} 은 뒤에 그려진 것부터 보고(원형 시계가 맨 끝 = 맨 위), 여기서 true 인
+     * 요소는 건너뛴다. 그래서 <b>회색이면 절대 안 눌리고, 시계와 겹치면 무조건 회색</b>이 된다.
+     *
+     * <p>선({@code line})은 1dp 라 색을 바꿔도 보이지 않고, 원형 시계 자신과 끌고 있는 요소
+     * (맨 위에 그려진다)는 가려질 수 없다.
      */
-    private boolean coveredByClock(Elem e, float cx, float cy) {
+    private boolean coveredByClock(Elem e, float offX, float offY) {
         Elem clock = bigClock();
         if (clock == null || clock == e) return false;
         if ("line".equals(e.kind)) return false;
+        if (e == dragElem) return false; // 끌고 있는 요소는 맨 위에 그려지므로 가려지지 않는다
         if (elems.indexOf(clock) < elems.indexOf(e)) return false; // 시계보다 위에 그려진 것은 시계가 막지 않는다
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return false;
-        return coverOf(clock, w, h) && Cover.inside(circle, cx, cy);
+        if (!glyphRect(e, offX, offY, w, h)) return false;
+        return coverOf(clock, w, h) && Cover.overlapsRect(circle, glyph[0], glyph[1], glyph[2], glyph[3]);
+    }
+
+    /**
+     * 요소가 실제로 보이는 글자·아이콘의 사각형을 {@link #glyph} 에 담는다 — 잴 것이 없으면 false.
+     *
+     * <ul>
+     *   <li>왼쪽 정렬 글자 — {@code x ~ x + min(칸 폭, 글자 폭)} (칸보다 길면 잘려 그려지므로)</li>
+     *   <li>가운데 정렬 글자 — {@code cx - 글자폭/2 ~ cx + 글자폭/2}</li>
+     *   <li>점 메뉴(⋮⋮⋮) — 세 점이 찍히는 3×3 영역</li>
+     *   <li>세로는 글자 바닥선 {@code by} 에 폰트의 ascent·descent 를 더한 만큼</li>
+     * </ul>
+     *
+     * <p>선과 원형 시계는 그리는 색을 바꾸지 않으므로 재지 않는다. {@code tp} 는 부르는 쪽이
+     * 곧바로 다시 설정하므로 여기서 잠깐 빌려 쓴다.
+     */
+    private boolean glyphRect(Elem e, float offX, float offY, int w, int h) {
+        if ("line".equals(e.kind) || "bigclock".equals(e.kind)) return false;
+        float x = e.x * w + offX;
+        float y = e.y * h + offY;
+        float ew = e.w * w;
+        float eh = e.h * h;
+        if ("dots".equals(e.kind)) {
+            float cx = x + ew / 2f;
+            float cy = y + eh / 2f;
+            float pitch = dp(DOTS_PITCH_DP);
+            float rad = dotsRad();
+            glyph[0] = cx - pitch - rad;
+            glyph[1] = cy - pitch - rad;
+            glyph[2] = cx + pitch + rad;
+            glyph[3] = cy + pitch + rad;
+            return true;
+        }
+        tp.setTypeface(tf);
+        tp.setTextSize(e.size);
+        float tw = tp.measureText(e.text);
+        float base = e.by * h + offY;
+        float l;
+        float r;
+        if (e.center) {
+            float cx = x + ew / 2f;
+            l = cx - tw / 2f;
+            r = cx + tw / 2f;
+        } else {
+            l = x;
+            r = x + Math.min(ew, tw);
+        }
+        glyph[0] = l;
+        glyph[1] = base + tp.ascent();
+        glyph[2] = r;
+        glyph[3] = base + tp.descent();
+        return r > l;
+    }
+
+    /** 점 하나의 반지름(px) — 그리기와 가려짐 판정이 같은 값을 쓴다. */
+    private float dotsRad() {
+        return Math.max(1.2f, dp(DOTS_RAD_DP));
     }
 
     private void boxOf(Elem e, int w, int h) {

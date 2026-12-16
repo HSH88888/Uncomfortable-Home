@@ -271,6 +271,23 @@ public final class TestCore {
         check(pct >= 76 && pct <= 81, "Cover: 정사각형의 78% 남짓(원 넓이 비율 π/4)만 시계가 잡는다 — "
                 + pct + "%");
 
+        // 원과 사각형의 교차 — v1.0.6 (HomeView.glyphRect ↔ coveredByClock 이 같이 쓰는 셈)
+        float[] c2 = new float[3];
+        Cover.circle(300f, 300f, 200f, 200f, c2); // 중심 (400,400), 반지름 100
+        check(Cover.overlapsRect(c2, 390f, 390f, 410f, 410f), "overlapsRect: 원의 중심을 품은 작은 사각형은 겹친다");
+        check(Cover.overlapsRect(c2, 250f, 250f, 550f, 550f), "overlapsRect: 원을 통째로 품은 큰 사각형도 겹친다");
+        check(Cover.overlapsRect(c2, 500f, 400f, 600f, 420f), "overlapsRect: 원의 오른쪽 가장자리(500)에 닿으면 겹친다");
+        check(!Cover.overlapsRect(c2, 501f, 400f, 600f, 420f), "overlapsRect: 1px 만 떨어도 겹치지 않는다");
+        check(!Cover.overlapsRect(c2, 310f, 310f, 320f, 320f), "overlapsRect: 감싸는 정사각형의 구석 여백은 원 밖");
+        check(Cover.overlapsRect(c2, 400f, 480f, 600f, 520f), "overlapsRect: 원 아래 가장자리를 스치는 글자 줄도 겹친다");
+        check(!Cover.overlapsRect(c2, 400f, 501f, 600f, 520f), "overlapsRect: 원 아래로 떨어진 글자 줄은 겹치지 않는다");
+        check(!Cover.overlapsRect(c2, 401f, -100f, 402f, 100f), "overlapsRect: 원 위쪽 밖의 세로 띠는 겹치지 않는다");
+        check(Cover.overlapsRect(c2, 600f, 400f, 500f, 420f), "overlapsRect: 뒤집혀 온 사각형도 바로잡아 본다");
+        check(!Cover.overlapsRect(new float[]{0f, 0f, 0f}, 0f, 0f, 100f, 100f),
+                "overlapsRect: 반지름 0 은 아무것도 덮지 않는다");
+        // 글자 영역과 원의 거리 — 글자 높이가 폰트 ascent·descent 안에 있음을 확인
+        check(!Cover.overlapsRect(c2, 0f, 0f, 100f, 100f), "overlapsRect: 왼쪽 위 바깥 사각형은 겹치지 않는다");
+
         System.out.println();
         System.out.println("JVM 테스트: " + passed + " 통과, " + failed + " 실패");
         if (failed > 0) System.exit(1);

@@ -215,6 +215,13 @@ public class HomeActivity extends Activity implements HomeView.Host {
     }
 
     @Override
+    public void onDeleteTodo(int index) {
+        // 할 일을 휴지통에 놓았다 — 그 자리에서 바로 지운다(완료 목록으로 가지 않는다).
+        Store.remove(this, index);
+        if (view != null) view.refresh();
+    }
+
+    @Override
     public void onScaleBigClock(float scale) {
         Store.scaleClock(this, scale);
         if (view != null) view.refresh();
