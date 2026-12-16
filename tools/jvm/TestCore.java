@@ -246,6 +246,31 @@ public final class TestCore {
         check(r.message.startsWith("지금 v1.0.1"), "Updates.Result: 문장 — " + r.message);
         check(!r.message.contains("example.com"), "Updates.Result: 문장에 주소는 뺀다");
 
+        // 원형 시계의 원 판정 — v1.0.5 (HomeView.hitBox 와 coveredByClock 이 같이 쓰는 셈)
+        float[] c = new float[3];
+        Cover.circle(340f, 400f, 400f, 400f, c);
+        check(c[0] == 540f && c[1] == 600f, "Cover: 원의 중심은 사각형의 한가운데");
+        check(c[2] == 200f, "Cover: 반지름은 짧은 변의 절반");
+        check(Cover.inside(c, 540f, 600f), "Cover: 중심은 안쪽");
+        check(Cover.inside(c, 740f, 600f), "Cover: 테두리 위도 안쪽");
+        check(!Cover.inside(c, 741f, 600f), "Cover: 테두리 밖은 바깥");
+        // v1.0.4 의 버그 — 정사각형의 네 모서리 여백은 원 바깥이라 시계가 잡으면 안 된다.
+        check(!Cover.inside(c, 730f, 790f), "Cover: 사각형 모서리는 원 바깥");
+        check(!Cover.inside(c, 340f, 400f), "Cover: 사각형 왼쪽 윗 모서리는 원 바깥");
+        check(Cover.usable(c) && !Cover.usable(new float[]{0f, 0f, 0f}), "Cover: 반지름 0 은 잡지 않는다");
+        // 정사각형(지름)과 원(반지름)의 넓이 차이만큼 사각형 구석이 아이콘의 몫으로 돌아온다.
+        int squareHits = 0;
+        int circleHits = 0;
+        for (int gy = 405; gy <= 795; gy += 10) {
+            for (int gx = 345; gx <= 735; gx += 10) {
+                squareHits++;
+                if (Cover.inside(c, gx, gy)) circleHits++;
+            }
+        }
+        int pct = circleHits * 100 / squareHits;
+        check(pct >= 76 && pct <= 81, "Cover: 정사각형의 78% 남짓(원 넓이 비율 π/4)만 시계가 잡는다 — "
+                + pct + "%");
+
         System.out.println();
         System.out.println("JVM 테스트: " + passed + " 통과, " + failed + " 실패");
         if (failed > 0) System.exit(1);

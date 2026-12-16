@@ -1,6 +1,6 @@
 [package]
 name = "ih-jni"
-version = "1.0.4"
+version = "1.0.5"
 edition = "2021"
 description = "불편한 홈 화면 Android JNI 다리 — ih-core 의 call() 하나만 노출한다"
 license = "MIT"

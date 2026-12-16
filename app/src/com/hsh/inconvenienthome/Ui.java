@@ -17,6 +17,14 @@ public final class Ui {
     public static final int FG = 0xFFFFFFFF;
     public static final int DIM = 0xFF666666;
     public static final int MID = 0xFF999999;
+    /**
+     * 원형 시계에 가려 지금은 누를 수 없는 요소의 회색 — v1.0.5.
+     *
+     * <p>흰색({@link #FG})과 한눈에 갈라지되 어둡지 않게 0x80 (중간 회색).
+     * {@link #DIM} 은 "추가" 칸의 원래 색이라 가려졌을 때와 구별되지 않고,
+     * 검은 바탕에서 0x66 은 너무 어두워 눈에 잘 띄지 않는다.
+     */
+    public static final int BLOCKED = 0xFF808080;
 
     private static final java.util.HashMap<String, Typeface> sCache = new java.util.HashMap<>();
 

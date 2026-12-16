@@ -34,5 +34,6 @@ echo "==> 3/3 JVM 테스트"
 "$JDK/bin/javac" -nowarn -d "$OUT/classes" \
     app/src/com/hsh/inconvenienthome/Core.java \
     app/src/com/hsh/inconvenienthome/Updates.java \
+    app/src/com/hsh/inconvenienthome/Cover.java \
     tools/jvm/TestCore.java
 "$JDK/bin/java" -Djava.library.path="$OUT" -cp "$OUT/classes" com.hsh.inconvenienthome.TestCore

@@ -34,6 +34,10 @@ import java.util.ArrayList;
  * 손가락을 따라 움직이고, 떼는 순간의 자리(정규화 좌표)가 엔진에 저장된다.
  * 기본 배치는 엔진(rust/ih-core {@code layout.rs})이 v1.0.0 그대로 계산해 주고,
  * 여기서는 그 좌표에 그리기만 한다.
+ *
+ * <p>v1.0.5 — 원형 시계({@code bigclock})는 <b>보이는 원 안쪽</b>만 터치로 잡고
+ * ({@link Cover}), 그 원에 가려 눌리지 않는 요소는 회색({@link Ui#BLOCKED})으로 그린다.
+ * 시계를 치우거나 끄면 곧바로 제 색으로 돌아온다.
  */
 public class HomeView extends View {
 
@@ -85,6 +89,8 @@ public class HomeView extends View {
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final ArrayList<Elem> elems = new ArrayList<>();
     private final float[] box = new float[4];
+    /** 원형 시계의 원 — [중심 x, 중심 y, 반지름] px. */
+    private final float[] circle = new float[3];
 
     private Typeface tf;
     private String fontId;
@@ -244,10 +250,15 @@ public class HomeView extends View {
         float ew = e.w * w;
         float eh = e.h * h;
         float by = e.by * h + offY;
+        // 이 요소의 한가운데(칸의 중심)가 지금 원형 시계의 원 안이면 터치가 시계로 간다 — 회색으로.
+        // 터치 판정도 같은 칸을 보므로, 이 점을 누를 때 반드시 시계가 잡힌다(1:1).
+        int color = coveredByClock(e, x + ew / 2f, y + eh / 2f)
+                ? Ui.BLOCKED
+                : (e.dim ? Ui.DIM : Ui.FG);
 
         if ("line".equals(e.kind)) {
             p.setStyle(Paint.Style.STROKE);
-            p.setColor(Ui.FG);
+            p.setColor(color);
             p.setStrokeWidth(Math.max(1f, dp(1)));
             cv.drawLine(x, y, x + ew, y, p);
             return;
@@ -255,7 +266,7 @@ public class HomeView extends View {
 
         if ("dots".equals(e.kind)) {
             p.setStyle(Paint.Style.FILL);
-            p.setColor(Ui.FG);
+            p.setColor(color);
             float cx = x + ew / 2f;
             float cy = y + eh / 2f;
             float pitch = dp(6.2f);
@@ -274,7 +285,7 @@ public class HomeView extends View {
         }
 
         tp.setTextSize(e.size);
-        tp.setColor(e.dim ? Ui.DIM : Ui.FG);
+        tp.setColor(color);
         tp.setTextAlign(e.center ? Paint.Align.CENTER : Paint.Align.LEFT);
         float tx = e.center ? x + ew / 2f : x;
         float room = Math.max(ew - dp(2), dp(24));
@@ -496,8 +507,46 @@ public class HomeView extends View {
 
     /** 손가락 (x, y) 가 이 요소의 잡는 자리 안에 있는가. */
     private boolean hitBox(Elem e, int w, int h, float x, float y) {
+        if ("bigclock".equals(e.kind)) {
+            // 원형 시계는 보이는 원 안쪽만 잡는다 — 사각형 모서리 여백은 그 자리 아이콘의 몫.
+            return coverOf(e, w, h) && Cover.inside(circle, x, y);
+        }
         boxOf(e, w, h);
         return x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
+    }
+
+    /**
+     * 원형 시계의 지금 원을 {@link #circle} 에 담는다.
+     *
+     * <p>끌고 있는 중이면 손가락 자리({@code dragDx}/{@code dragDy})를 더한다 — 시계를
+     * 옮기는 동안에도 회색 표시가 그 원을 따라간다. 돌려주는 값은 쓸 만한 원인가.
+     */
+    private boolean coverOf(Elem clock, int w, int h) {
+        float ox = clock == dragElem ? dragDx : 0f;
+        float oy = clock == dragElem ? dragDy : 0f;
+        Cover.circle(clock.x * w + ox, clock.y * h + oy, clock.w * w, clock.h * h, circle);
+        return Cover.usable(circle);
+    }
+
+    /**
+     * 이 요소가 지금 원형 시계에 가려 터치가 시계로 가는가 — 그리는 색이 이 판정을 그대로 씀다.
+     *
+     * <p>{@code elemAt()} 은 뒤에 그려진 것부터 보고(원형 시계가 맨 끝 = 맨 위), 시계의
+     * 원은 {@link #hitBox} 와 꼭 같은 {@link Cover} 셈으로 잡는다. (cx, cy) 는 그 요소가
+     * 잡히는 칸의 한가운데라, 이 점이 원 안이면 그 자리를 누를 때 반드시 시계가 잡고,
+     * 회색은 그것과 1:1 로 맞는다.
+     *
+     * <p>선({@code line})은 1dp 라 색을 바꿔도 보이지 않고, 원형 시계 자신은 가려질 수 없다.
+     */
+    private boolean coveredByClock(Elem e, float cx, float cy) {
+        Elem clock = bigClock();
+        if (clock == null || clock == e) return false;
+        if ("line".equals(e.kind)) return false;
+        if (elems.indexOf(clock) < elems.indexOf(e)) return false; // 시계보다 위에 그려진 것은 시계가 막지 않는다
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return false;
+        return coverOf(clock, w, h) && Cover.inside(circle, cx, cy);
     }
 
     private void boxOf(Elem e, int w, int h) {
@@ -514,7 +563,7 @@ public class HomeView extends View {
             l = c - tw / 2f;
             r = c + tw / 2f;
         }
-        // 원형 시계(bigclock)는 엔진이 준 정사각형 그대로 — 원을 감싸는 자리다.
+        // 원형 시계(bigclock)는 이 상자를 쓰지 않는다 — hitBox 가 원(Cover)으로 잡는다.
         float minH = dp(36);
         if (b - t < minH) {
             float c = (t + b) / 2f;

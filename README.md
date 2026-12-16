@@ -3,11 +3,28 @@
 **일부러 불편한, 그래서 눈이 편한 홈 화면.**
 검은 바탕에 흰 글자와 1dp 선, 그리고 점 아홉 개. 아이콘도 색도 사진도 없다.
 
-- 패키지 `com.hsh.inconvenienthome` · v1.0.4 (versionCode 5) · minSdk 30 / targetSdk 34
+- 패키지 `com.hsh.inconvenienthome` · v1.0.5 (versionCode 6) · minSdk 30 / targetSdk 34
 - APK 약 **1.5MB** (한글 글꼴 다섯 벌 포함, AndroidX·Kotlin·외부 SDK 0개)
 - 두뇌는 **순수 Rust**(`rust/ih-core`, 외부 crate 0개) · 화면은 얇은 Java 껍데기
 
 ![홈 v1.0.1 미리보기](docs/preview-home-v101.png)
+
+## v1.0.5 에서 달라진 것
+
+1. **시계를 키워 아이콘을 덮어도 그 아이콘이 눌린다** — 원형 시계가 터치를 잡는 자리가
+   원을 감싸는 **정사각형 전체**에서 **보이는 원 안쪽**으로 바뀌었다(`Cover.circle`,
+   `(x-cx)²+(y-cy)² <= r²`). 예전에는 원 바깥 모서리의 빈 여백까지 시계가 가로채서,
+   그 자리에 놓인 아이콘을 누르면 아이콘 대신 시계가 꺼졌다. 시계가 잡는 넓이는
+   정사각형의 78.5%(π/4)다.
+2. **가려져 누를 수 없는 글자는 회색** — 시계의 원 안에 칸의 한가운데가 들어간 요소(할 일·
+   `화 16:42`·달력·마이크·완료·전화·문자·카톡·`⋮⋮⋮`)는 회색 0xFF808080 으로 그린다.
+   시계를 치우거나 끄면 곧바로 제 색(흰색, `추가` 는 원래 회색)으로 돌아오고,
+   시계를 끌고 있는 동안에도 회색이 손가락을 따라간다.
+3. **회색과 터치가 1:1** — 터치 판정(`hitBox`)과 회색 판정(`coveredByClock`)이 같은
+   `Cover` 셈을 쓴다. 기기 없이 진짜 `HomeView` 를 돌려 40개를 확인했다 — 회색인 요소의
+   한가운데를 누르면 반드시 시계가 잡힌다.
+
+![가려진 아이콘은 회색](docs/preview-home-v105.png)
 
 ## v1.0.4 에서 달라진 것
 
@@ -91,6 +108,8 @@ state	new	version	1.0.2	apk_url	https://…/InconvenientHome-v1.0.2.apk
   **꾹 눌러 끌어** 규격·격자 없이 화면 어디든 옮길 수 있다. 길게 누른 채 움직이지 않으면
   할 일은 수정·삭제 창이 열린다.
 - 원형 시계는 **두 손가락**으로 0.4~2.5배 키우고 줄인다. 크기는 다른 요소의 자리와 함께 저장된다.
+- 원형 시계는 **보이는 원 안쪽**만 터치로 잡는다 — 원 바깥 사각형 모서리의 빈 여백은 그 자리
+  아이콘의 몫이다. 시계의 원에 칸이 덮여 눌리지 않는 글자는 **회색**으로 그려진다(v1.0.5).
 - 옮긴 자리는 화면 비율 좌표라 기기 크기가 달라도 같은 자리에 놓인다.
   화면 밖으로 완전히 나가지 않게 절반까지만 나가도록 막는다.
 - 기본 홈 앱(`CATEGORY_HOME`)과 홈 위젯(`HomeWidget`)을 모두 지원한다.
@@ -151,7 +170,8 @@ rust/ih-jni
 Java 쪽은 Android 가 요구하는 껍데기만 한다: Activity · AppWidgetProvider ·
 InCallService · BroadcastReceiver/Service 바인딩, ContentResolver 조회, 화면 그리기.
 홈 화면은 고정 레이아웃이 아니라 **전체 화면 캔버스 하나**이고, 그릴 요소의 자리와 글자는
-엔진이 정해 준다.
+엔진이 정해 준다. 그 캔버스 안에서 원형 시계의 원 판정만 `Cover.java`(순수 Java, Android 없음)에
+따로 두었다 — 터치와 회색 표시가 같은 셈을 쓰게 하려고.
 
 명령은 한 줄 텍스트다.
 
@@ -195,7 +215,7 @@ id  kind  x  y  w  h  by  align  size  dim  text  sub
 ## 빌드
 
 ```sh
-sh build.sh              # 전체 → dist/InconvenientHome-v1.0.4.apk
+sh build.sh              # 전체 → dist/InconvenientHome-v1.0.5.apk
 sh build.sh --no-rust    # Rust 는 그대로 두고 앱만
 ```
 
@@ -211,10 +231,11 @@ sh tools/jvm-test.sh     # cargo test + PC JVM 에서 JNI 다리까지 실제로
 
 - Rust 단위 테스트 **71개** — 문서 왕복, 자리·시계 크기 저장·되돌리기, 배치 계산, 초성, 달력 격자,
   번호 나누기, 목록 정렬, 다이얼 버퍼, updates.json 판단, 글꼴 다섯 순환, 명령 전부
-- JVM 테스트 **100개** — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령 100개를 확인
+- JVM 테스트 **109개** — 같은 엔진을 PC JVM 에서 `.so` 로 불러 명령을 확인하고,
+  원형 시계의 원 판정(`Cover`) 9개를 포함한다
 - 미리보기용 배치 덤프: `cargo run -p ih-core --example layout -- 1080 2340 2.75 big`
 
-## 아직 안 하는 것 (v1.0.4)
+## 아직 안 하는 것 (v1.0.5)
 
 - MMS 는 받지 않는다 (기본 문자 앱의 네 요소 중 WAP PUSH 리시버는 자리만 지킨다)
 - 영상 통화·통화 녹음·스팸 차단 없음
